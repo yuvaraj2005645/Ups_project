@@ -74,4 +74,14 @@ public class UserController {
         UserDTO updated = userService.deactivate(id);
         return ResponseEntity.ok(ApiResponse.ok("User account deactivated", updated));
     }
+
+    @PatchMapping("/{id}/reset-password")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<UserDTO>> resetPassword(
+            @PathVariable String id,
+            @Valid @RequestBody com.fleetops.dto.ResetUserPasswordRequest request
+    ) {
+        UserDTO updated = userService.resetPassword(id, request.getNewPassword());
+        return ResponseEntity.ok(ApiResponse.ok("User password reset successfully", updated));
+    }
 }

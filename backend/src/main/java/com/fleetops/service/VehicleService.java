@@ -6,9 +6,11 @@ import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.Shipment;
 import com.fleetops.model.Vehicle;
 import com.fleetops.model.VehicleStatus;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.ShipmentRepository;
+import com.fleetops.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
@@ -16,22 +18,27 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class VehicleService {
 
-    private final InMemoryDataStore dataStore;
+    private final VehicleRepository vehicleRepository;
+    private final ShipmentRepository shipmentRepository;
+    private final AuditLogService auditLogService;
 
+    @Transactional(readOnly = true)
     public List<Vehicle> getAll() {
-        return dataStore.findAllVehicles();
+        return vehicleRepository.findAll();
     }
 
+    @Transactional(readOnly = true)
     public Vehicle getById(String id) {
-        return dataStore.findVehicleById(id)
+        return vehicleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with ID: " + id));
     }
 
     public Vehicle create(CreateVehicleRequest request) {
         Vehicle vehicle = Vehicle.builder()
-                .id(dataStore.generateVehicleId())
+                .id("VH-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .registrationNumber(request.getRegistrationNumber())
                 .manufacturer(request.getManufacturer())
                 .model(request.getModel())
@@ -49,7 +56,10 @@ public class VehicleService {
                 .year(request.getYear())
                 .color(request.getColor())
                 .build();
-        return dataStore.saveVehicle(vehicle);
+        Vehicle saved = vehicleRepository.save(vehicle);
+        auditLogService.recordCurrent("VEHICLE_CREATED", "VEHICLE", saved.getId(),
+                "Vehicle " + saved.getRegistrationNumber() + " (" + saved.getType() + ") enrolled in fleet");
+        return saved;
     }
 
     public Vehicle update(String id, UpdateVehicleRequest request) {
@@ -70,15 +80,18 @@ public class VehicleService {
         if (request.getYear() > 0) vehicle.setYear(request.getYear());
         if (request.getColor() != null) vehicle.setColor(request.getColor());
 
-        return dataStore.saveVehicle(vehicle);
+        Vehicle updated = vehicleRepository.save(vehicle);
+        auditLogService.recordCurrent("VEHICLE_UPDATED", "VEHICLE", id, "Vehicle specs or status updated");
+        return updated;
     }
 
     public void delete(String id) {
-        if (!dataStore.deleteVehicle(id)) {
-            throw new ResourceNotFoundException("Vehicle not found with ID: " + id);
-        }
+        if (!vehicleRepository.existsById(id)) throw new ResourceNotFoundException("Vehicle not found with ID: " + id);
+        auditLogService.recordCurrent("VEHICLE_DELETED", "VEHICLE", id, "Vehicle deleted from fleet by administrator");
+        vehicleRepository.deleteById(id);
     }
 
+    @Transactional(readOnly = true)
     public VehicleCapacityResponse getCapacity(String vehicleId) {
         Vehicle vehicle = getById(vehicleId);
         double remainingWeight = Math.max(0, vehicle.getMaxWeightKg() - vehicle.getCurrentWeightKg());
@@ -99,18 +112,20 @@ public class VehicleService {
                 .build();
     }
 
+    @Transactional(readOnly = true)
     public List<Vehicle> getAvailableVehicles() {
-        return dataStore.findAllVehicles().stream()
+        return vehicleRepository.findAll().stream()
                 .filter(v -> v.getStatus() == VehicleStatus.AVAILABLE)
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<VehicleRecommendationResponse> allocateVehicle(AllocateVehicleRequest request) {
         double reqWeight = request.getWeightKg();
         double reqVolume = request.getVolumeM3();
 
         if (request.getShipmentId() != null && !request.getShipmentId().isBlank() && (reqWeight <= 0 || reqVolume <= 0)) {
-            Shipment shipment = dataStore.findShipmentById(request.getShipmentId()).orElse(null);
+            Shipment shipment = shipmentRepository.findById(request.getShipmentId()).orElse(null);
             if (shipment != null) {
                 if (reqWeight <= 0) reqWeight = shipment.getWeightKg();
                 if (reqVolume <= 0) reqVolume = shipment.getVolumeM3();
@@ -120,7 +135,7 @@ public class VehicleService {
         final double finalReqWeight = reqWeight;
         final double finalReqVolume = reqVolume;
 
-        return dataStore.findAllVehicles().stream()
+        return vehicleRepository.findAll().stream()
                 .filter(v -> v.getStatus() != VehicleStatus.UNDER_MAINTENANCE && v.getStatus() != VehicleStatus.INACTIVE)
                 .filter(v -> (v.getCurrentWeightKg() + finalReqWeight) <= v.getMaxWeightKg())
                 .filter(v -> (v.getCurrentVolumeM3() + finalReqVolume) <= v.getMaxVolumeM3())
@@ -149,9 +164,15 @@ public class VehicleService {
     }
 
     public Vehicle confirmAllocation(String vehicleId, String shipmentId) {
-        Vehicle vehicle = getById(vehicleId);
-        Shipment shipment = dataStore.findShipmentById(shipmentId)
+        // Acquire pessimistic row-level write lock to prevent race conditions during concurrent allocation
+        Vehicle vehicle = vehicleRepository.findByIdWithLock(vehicleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with ID: " + vehicleId));
+        Shipment shipment = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
+
+        if (vehicle.getStatus() == VehicleStatus.UNDER_MAINTENANCE || vehicle.getStatus() == VehicleStatus.INACTIVE) {
+            throw new BusinessRuleException("Cannot allocate to vehicle with status: " + vehicle.getStatus());
+        }
 
         if ((vehicle.getCurrentWeightKg() + shipment.getWeightKg()) > vehicle.getMaxWeightKg()) {
             throw new BusinessRuleException("Vehicle weight capacity exceeded");
@@ -168,19 +189,22 @@ public class VehicleService {
         }
 
         shipment.setVehicleId(vehicle.getId());
-        dataStore.saveShipment(shipment);
-        return dataStore.saveVehicle(vehicle);
+        shipmentRepository.save(shipment);
+        Vehicle allocated = vehicleRepository.save(vehicle);
+        auditLogService.recordCurrent("VEHICLE_CAPACITY_ALLOCATED", "VEHICLE", vehicle.getId(),
+                "Allocated shipment " + shipment.getId() + " (" + shipment.getWeightKg() + " kg, " + shipment.getVolumeM3() + " m3). Current load: " + vehicle.getCurrentWeightKg() + "/" + vehicle.getMaxWeightKg() + " kg");
+        return allocated;
     }
 
     public void releaseShipment(String vehicleId, double weightKg, double volumeM3) {
-        Vehicle vehicle = dataStore.findVehicleById(vehicleId).orElse(null);
+        Vehicle vehicle = vehicleRepository.findByIdWithLock(vehicleId).orElse(null);
         if (vehicle != null) {
             vehicle.setCurrentWeightKg(Math.max(0, vehicle.getCurrentWeightKg() - weightKg));
             vehicle.setCurrentVolumeM3(Math.max(0, vehicle.getCurrentVolumeM3() - volumeM3));
             if (vehicle.getCurrentWeightKg() == 0 && vehicle.getStatus() == VehicleStatus.ASSIGNED) {
                 vehicle.setStatus(VehicleStatus.AVAILABLE);
             }
-            dataStore.saveVehicle(vehicle);
+            vehicleRepository.save(vehicle);
         }
     }
 }

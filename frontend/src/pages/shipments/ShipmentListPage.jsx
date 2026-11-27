@@ -9,9 +9,13 @@ import { FilterDropdown } from "../../components/FilterDropdown";
 import { Pagination } from "../../components/Pagination";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
+
 export const ShipmentListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -114,11 +118,11 @@ export const ShipmentListPage = () => {
         onClick={() => navigate(`/shipments/${row.id}/tracking`)}
         className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
         title="Track Route & History"
-      ><Navigation className="w-4 h-4" /></button><button
+      ><Navigation className="w-4 h-4" /></button>{isAdmin && <button
         onClick={() => setDeleteTargetId(row.id)}
         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Shipment"
-      ><Trash2 className="w-4 h-4" /></button></div>
+      ><Trash2 className="w-4 h-4" /></button>}</div>
     }
   ];
   return <div className="space-y-6">{

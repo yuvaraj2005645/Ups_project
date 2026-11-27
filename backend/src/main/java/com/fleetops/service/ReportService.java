@@ -2,7 +2,7 @@ package com.fleetops.service;
 
 import com.fleetops.dto.*;
 import com.fleetops.model.*;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -14,10 +14,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ReportService {
 
-    private final InMemoryDataStore dataStore;
+    private final ShipmentRepository shipmentRepository;
+    private final VehicleRepository vehicleRepository;
+    private final RouteRepository routeRepository;
+    private final DriverRepository driverRepository;
+    private final DeliveryRepository deliveryRepository;
 
     public ShipmentReportResponse getShipmentReport(LocalDate from, LocalDate to) {
-        List<Shipment> list = dataStore.findAllShipments().stream()
+        List<Shipment> list = shipmentRepository.findAll().stream()
                 .filter(s -> {
                     if (s.getCreatedAt() == null) return true;
                     LocalDate createdDate = s.getCreatedAt().toLocalDate();
@@ -54,7 +58,7 @@ public class ReportService {
     }
 
     public VehicleReportResponse getVehicleReport() {
-        List<Vehicle> list = dataStore.findAllVehicles();
+        List<Vehicle> list = vehicleRepository.findAll();
         long total = list.size();
         long available = list.stream().filter(v -> v.getStatus() == VehicleStatus.AVAILABLE).count();
         long inTransit = list.stream().filter(v -> v.getStatus() == VehicleStatus.IN_TRANSIT).count();
@@ -79,7 +83,7 @@ public class ReportService {
     }
 
     public RouteReportResponse getRouteReport() {
-        List<Route> list = dataStore.findAllRoutes();
+        List<Route> list = routeRepository.findAll();
         long total = list.size();
         long active = list.stream().filter(r -> r.getStatus() == RouteStatus.ACTIVE).count();
         long completed = list.stream().filter(r -> r.getStatus() == RouteStatus.COMPLETED).count();
@@ -105,7 +109,7 @@ public class ReportService {
     }
 
     public DriverReportResponse getDriverReport() {
-        List<Driver> list = dataStore.findAllDrivers();
+        List<Driver> list = driverRepository.findAll();
         long total = list.size();
         long available = list.stream().filter(d -> d.getStatus() == DriverStatus.AVAILABLE).count();
         long onDelivery = list.stream().filter(d -> d.getStatus() == DriverStatus.ON_DELIVERY).count();
@@ -128,7 +132,7 @@ public class ReportService {
     }
 
     public DeliveryReportResponse getDeliveryReport(LocalDate from, LocalDate to) {
-        List<Delivery> list = dataStore.findAllDeliveries().stream()
+        List<Delivery> list = deliveryRepository.findAll().stream()
                 .filter(d -> {
                     if (d.getCreatedAt() == null) return true;
                     LocalDate date = d.getCreatedAt().toLocalDate();

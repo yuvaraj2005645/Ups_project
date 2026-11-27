@@ -7,6 +7,7 @@ import {
   Truck,
   Navigation,
   CheckCircle2,
+  AlertTriangle,
   History,
   Send
 } from "lucide-react";
@@ -118,6 +119,21 @@ export const ShipmentDetailPage = () => {
   const assignedDriver = drivers.find((d) => d.id === shipment.driverId);
   const assignedVehicle = vehicles.find((v) => v.id === shipment.vehicleId);
   const assignedRoute = routes.find((r) => r.id === shipment.routeId);
+
+  const selectedVehicleObj = vehicles.find((v) => v.id === selectedVehicleId);
+  const selVehicleRemainingWeight = selectedVehicleObj
+    ? Math.max(0, (selectedVehicleObj.maxWeightKg || 0) - (selectedVehicleObj.currentWeightKg || 0))
+    : 0;
+  const selVehicleRemainingVolume = selectedVehicleObj
+    ? Math.max(0, (selectedVehicleObj.maxVolumeM3 || 0) - (selectedVehicleObj.currentVolumeM3 || 0))
+    : 0;
+  const isWeightOverCapacity = selectedVehicleObj
+    ? (shipment?.weightKg || 0) > selVehicleRemainingWeight
+    : false;
+  const isVolumeOverCapacity = selectedVehicleObj
+    ? (shipment?.volumeM3 || 0) > selVehicleRemainingVolume
+    : false;
+  const isCapacityExceeded = isWeightOverCapacity || isVolumeOverCapacity;
   return <div className="space-y-6 max-w-6xl mx-auto"><Breadcrumb
     items={[
       { label: "Shipments", path: "/shipments" },
@@ -185,10 +201,14 @@ export const ShipmentDetailPage = () => {
     value={selectedVehicleId}
     onChange={(e) => setSelectedVehicleId(e.target.value)}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-  ><option value="">-- No Vehicle Assigned --</option>{vehicles.map((v) => <option key={v.id} value={v.id}>{v.registrationNumber} ({v.type} - Max {v.maxWeightKg}kg)
-                    </option>)}</select>{assignedVehicle && <p className="text-[11px] text-emerald-600 mt-1">
-                    Current: {assignedVehicle.registrationNumber} ({assignedVehicle.model})
-                  </p>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Route</label><select
+  ><option value="">-- No Vehicle Assigned --</option>{vehicles.map((v) => {
+    const remW = Math.max(0, (v.maxWeightKg || 0) - (v.currentWeightKg || 0));
+    const remV = Math.max(0, (v.maxVolumeM3 || 0) - (v.currentVolumeM3 || 0));
+    const isFit = (shipment?.weightKg || 0) <= remW && (shipment?.volumeM3 || 0) <= remV;
+    return <option key={v.id} value={v.id} className={!isFit ? "text-rose-600 font-semibold" : ""}>
+      {v.registrationNumber} ({v.type?.replace("_", " ")}) — Avail: {remW}kg / {remV.toFixed(1)}m³ {isFit ? "✓" : "⚠️ [OVERLOAD]"}
+    </option>;
+  })}</select>{selectedVehicleObj && <div className={`mt-2 p-2.5 rounded-xl border text-xs ${isCapacityExceeded ? "bg-rose-50 border-rose-200 text-rose-800" : "bg-blue-50 border-blue-200 text-blue-900"}`}><div className="flex items-start space-x-2">{isCapacityExceeded ? <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />}<div className="flex-1"><p className="font-bold">{isCapacityExceeded ? "Vehicle Capacity Exceeded" : "Vehicle Capacity Validated"}</p><p className="text-[11px] mt-0.5">Current Load: {selectedVehicleObj.currentWeightKg}/{selectedVehicleObj.maxWeightKg} kg &bull; Consignment: +{shipment?.weightKg} kg</p><p className="text-[11px] mt-0.5">Available Space: <strong className={isWeightOverCapacity ? "text-rose-700 underline" : ""}>{selVehicleRemainingWeight} kg</strong> &bull; <strong className={isVolumeOverCapacity ? "text-rose-700 underline" : ""}>{selVehicleRemainingVolume.toFixed(1)} m³</strong></p>{isCapacityExceeded && <p className="text-[11px] text-rose-700 font-bold mt-1">⛔ Cannot allocate: consignment exceeds vehicle limits. Select a vehicle with sufficient capacity.</p>}</div></div></div>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Route</label><select
     value={selectedRouteId}
     onChange={(e) => setSelectedRouteId(e.target.value)}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
@@ -196,7 +216,7 @@ export const ShipmentDetailPage = () => {
                     </option>)}</select>{assignedRoute && <p className="text-[11px] text-emerald-600 mt-1">
                     Current: {assignedRoute.name}</p>}</div><button
     type="submit"
-    disabled={isAssigning}
-    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center space-x-1.5 disabled:opacity-50"
+    disabled={isAssigning || isCapacityExceeded}
+    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
   >{isAssigning ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><Truck className="w-3.5 h-3.5" /><span>Confirm Resource Assignment</span></>}</button></form></div></div></div></div>;
 };

@@ -8,9 +8,13 @@ import { SearchBar } from "../../components/SearchBar";
 import { FilterDropdown } from "../../components/FilterDropdown";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
+
 export const RouteListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -91,11 +95,11 @@ export const RouteListPage = () => {
         onClick={() => navigate(`/routes/${row.id}`)}
         className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Route & Map"
-      ><Eye className="w-4 h-4" /></button><button
+      ><Eye className="w-4 h-4" /></button>{isAdmin && <button
         onClick={() => setDeleteTargetId(row.id)}
         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Route"
-      ><Trash2 className="w-4 h-4" /></button></div>
+      ><Trash2 className="w-4 h-4" /></button>}</div>
     }
   ];
   return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Delivery Routes Directory</h2><p className="text-xs text-slate-500 mt-0.5">

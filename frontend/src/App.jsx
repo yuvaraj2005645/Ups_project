@@ -33,6 +33,7 @@ import { WarehouseDetailPage } from "./pages/warehouses/WarehouseDetailPage";
 import { DeliveryListPage } from "./pages/deliveries/DeliveryListPage";
 import { DeliveryDetailPage } from "./pages/deliveries/DeliveryDetailPage";
 import { UserManagementPage } from "./pages/admin/UserManagementPage";
+import { AuditLogsPage } from "./pages/admin/AuditLogsPage";
 import { NotificationListPage } from "./pages/notifications/NotificationListPage";
 import { SettingsPage } from "./pages/settings/SettingsPage";
 import { ProfilePage } from "./pages/profile/ProfilePage";
@@ -131,10 +132,34 @@ export const App = () => {
               <Route path="/reports/driver-performance" element={<Navigate to="/dashboard" replace />} />
               <Route path="/reports/route-efficiency" element={<Navigate to="/dashboard" replace />} />
 
-              {/* System Admin, Notifications, Settings, Profile */}
-              <Route path="/users" element={<UserManagementPage />} />
+              {/* System Admin only routes */}
+              <Route
+                path="/users"
+                element={
+                  <PrivateRoute allowedRoles={["ADMIN"]}>
+                    <UserManagementPage />
+                  </PrivateRoute>
+                }
+              />
+              <Route
+                path="/audit-logs"
+                element={
+                  <PrivateRoute allowedRoles={["ADMIN"]}>
+                    <AuditLogsPage />
+                  </PrivateRoute>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <PrivateRoute allowedRoles={["ADMIN"]}>
+                    <SettingsPage />
+                  </PrivateRoute>
+                }
+              />
+
+              {/* Shared operational notifications & profile */}
               <Route path="/notifications" element={<NotificationListPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
             </Route>
 

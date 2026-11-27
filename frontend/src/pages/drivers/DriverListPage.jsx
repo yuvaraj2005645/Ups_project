@@ -8,9 +8,13 @@ import { SearchBar } from "../../components/SearchBar";
 import { FilterDropdown } from "../../components/FilterDropdown";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
+
 export const DriverListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -99,7 +103,7 @@ export const DriverListPage = () => {
         onClick={() => navigate(`/drivers/${row.id}`)}
         className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
-      ><Eye className="w-4 h-4" /></button><button
+      ><Eye className="w-4 h-4" /></button>{isAdmin && <><button
         onClick={() => navigate(`/drivers/${row.id}/edit`)}
         className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
         title="Edit Driver"
@@ -107,17 +111,17 @@ export const DriverListPage = () => {
         onClick={() => setDeleteTargetId(row.id)}
         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Driver"
-      ><Trash2 className="w-4 h-4" /></button></div>
+      ><Trash2 className="w-4 h-4" /></button></>}</div>
     }
   ];
   return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Driver Personnel Directory</h2><p className="text-xs text-slate-500 mt-0.5">
             Manage licensed drivers, performance ratings, license compliance, and trip history.
-          </p></div><button
+          </p></div>{isAdmin && <button
     onClick={() => navigate("/drivers/new")}
     className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
   ><Plus className="w-4 h-4 mr-1.5" />
           Add Driver
-        </button></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+        </button>}</div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by driver name, phone, license..."

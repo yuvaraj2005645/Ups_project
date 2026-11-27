@@ -5,9 +5,14 @@ import com.fleetops.dto.UpdateShipmentRequest;
 import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.*;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.ShipmentRepository;
+import com.fleetops.repository.CustomerRepository;
+import com.fleetops.repository.DeliveryRepository;
+import com.fleetops.repository.RouteRepository;
+import com.fleetops.repository.ShipmentHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -15,30 +20,36 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class ShipmentService {
 
-    private final InMemoryDataStore dataStore;
+    private final ShipmentRepository repository;
+    private final CustomerRepository customerRepository;
+    private final DeliveryRepository deliveryRepository;
+    private final RouteRepository routeRepository;
+    private final ShipmentHistoryRepository historyRepository;
     private final NotificationService notificationService;
     private final VehicleService vehicleService;
     private final DriverService driverService;
+    private final AuditLogService auditLogService;
 
     private static final Map<ShipmentStatus, Set<ShipmentStatus>> ALLOWED_TRANSITIONS = new EnumMap<>(ShipmentStatus.class);
 
     static {
-        ALLOWED_TRANSITIONS.put(ShipmentStatus.PENDING, EnumSet.of(ShipmentStatus.SCHEDULED, ShipmentStatus.CANCELLED));
-        ALLOWED_TRANSITIONS.put(ShipmentStatus.SCHEDULED, EnumSet.of(ShipmentStatus.ASSIGNED, ShipmentStatus.CANCELLED));
-        ALLOWED_TRANSITIONS.put(ShipmentStatus.ASSIGNED, EnumSet.of(ShipmentStatus.IN_TRANSIT, ShipmentStatus.CANCELLED));
+        ALLOWED_TRANSITIONS.put(ShipmentStatus.PENDING, EnumSet.of(ShipmentStatus.SCHEDULED, ShipmentStatus.ASSIGNED, ShipmentStatus.CANCELLED));
+        ALLOWED_TRANSITIONS.put(ShipmentStatus.SCHEDULED, EnumSet.of(ShipmentStatus.ASSIGNED, ShipmentStatus.PENDING, ShipmentStatus.CANCELLED));
+        ALLOWED_TRANSITIONS.put(ShipmentStatus.ASSIGNED, EnumSet.of(ShipmentStatus.IN_TRANSIT, ShipmentStatus.PENDING, ShipmentStatus.CANCELLED));
         ALLOWED_TRANSITIONS.put(ShipmentStatus.IN_TRANSIT, EnumSet.of(ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.DELAYED));
         ALLOWED_TRANSITIONS.put(ShipmentStatus.OUT_FOR_DELIVERY, EnumSet.of(ShipmentStatus.DELIVERED, ShipmentStatus.FAILED_DELIVERY));
-        ALLOWED_TRANSITIONS.put(ShipmentStatus.DELAYED, EnumSet.of(ShipmentStatus.IN_TRANSIT, ShipmentStatus.CANCELLED));
-        ALLOWED_TRANSITIONS.put(ShipmentStatus.FAILED_DELIVERY, EnumSet.of(ShipmentStatus.RETURNED, ShipmentStatus.IN_TRANSIT));
+        ALLOWED_TRANSITIONS.put(ShipmentStatus.DELAYED, EnumSet.of(ShipmentStatus.IN_TRANSIT, ShipmentStatus.PENDING, ShipmentStatus.CANCELLED));
+        ALLOWED_TRANSITIONS.put(ShipmentStatus.FAILED_DELIVERY, EnumSet.of(ShipmentStatus.RETURNED, ShipmentStatus.IN_TRANSIT, ShipmentStatus.PENDING));
         ALLOWED_TRANSITIONS.put(ShipmentStatus.DELIVERED, EnumSet.noneOf(ShipmentStatus.class));
         ALLOWED_TRANSITIONS.put(ShipmentStatus.CANCELLED, EnumSet.noneOf(ShipmentStatus.class));
         ALLOWED_TRANSITIONS.put(ShipmentStatus.RETURNED, EnumSet.noneOf(ShipmentStatus.class));
     }
 
     public List<Shipment> getAll(ShipmentStatus status, String driverId, String vehicleId, String customerId, ShipmentPriority priority) {
-        return dataStore.findAllShipments().stream()
+        return repository.findAll().stream()
                 .filter(s -> status == null || s.getStatus() == status)
                 .filter(s -> driverId == null || driverId.equalsIgnoreCase(s.getDriverId()))
                 .filter(s -> vehicleId == null || vehicleId.equalsIgnoreCase(s.getVehicleId()))
@@ -49,21 +60,21 @@ public class ShipmentService {
     }
 
     public Shipment getById(String id) {
-        return dataStore.findShipmentById(id)
+        return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + id));
     }
 
     public Shipment create(CreateShipmentRequest request, String createdBy) {
         String custName = request.getCustomerName();
         if ((custName == null || custName.isBlank()) && request.getCustomerId() != null) {
-            Customer c = dataStore.findCustomerById(request.getCustomerId()).orElse(null);
+            Customer c = customerRepository.findById(request.getCustomerId()).orElse(null);
             if (c != null) {
                 custName = c.getName();
             }
         }
 
         Shipment shipment = Shipment.builder()
-                .id(dataStore.generateShipmentId())
+                .id("SH-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .customerId(request.getCustomerId())
                 .customerName(custName != null ? custName : "Walk-in Customer")
                 .pickupAddress(request.getPickupAddress())
@@ -86,7 +97,7 @@ public class ShipmentService {
                 .notes(request.getNotes())
                 .build();
 
-        Shipment saved = dataStore.saveShipment(shipment);
+        Shipment saved = repository.save(shipment);
 
         // Record initial history
         recordHistory(saved.getId(), null, ShipmentStatus.PENDING, "Shipment created", createdBy);
@@ -99,6 +110,9 @@ public class ShipmentService {
                 saved.getId(),
                 null
         );
+
+        auditLogService.recordCurrent("SHIPMENT_CREATED", "SHIPMENT", saved.getId(),
+                "Shipment created for customer " + saved.getCustomerName() + " (" + saved.getWeightKg() + " kg, " + saved.getVolumeM3() + " m3)");
 
         return saved;
     }
@@ -124,7 +138,7 @@ public class ShipmentService {
         if (request.getNotes() != null) shipment.setNotes(request.getNotes());
 
         shipment.setUpdatedAt(LocalDateTime.now());
-        return dataStore.saveShipment(shipment);
+        return repository.save(shipment);
     }
 
     public Shipment updateStatus(String id, ShipmentStatus newStatus, String remarks, String updatedBy) {
@@ -142,7 +156,7 @@ public class ShipmentService {
 
         shipment.setStatus(newStatus);
         shipment.setUpdatedAt(LocalDateTime.now());
-        dataStore.saveShipment(shipment);
+        repository.save(shipment);
 
         syncDeliveryStatus(shipment, newStatus, remarks);
         recordHistory(shipment.getId(), currentStatus, newStatus, remarks, updatedBy);
@@ -169,7 +183,7 @@ public class ShipmentService {
     }
 
     private void syncDeliveryStatus(Shipment shipment, ShipmentStatus status, String remarks) {
-        Delivery delivery = dataStore.findDeliveryByShipmentId(shipment.getId()).orElse(null);
+        Delivery delivery = deliveryRepository.findByShipmentId(shipment.getId()).orElse(null);
         if (delivery == null) {
             return;
         }
@@ -193,7 +207,7 @@ public class ShipmentService {
         if (deliveryStatus == DeliveryStatus.DELIVERED) {
             delivery.setDeliveryDate(LocalDateTime.now());
         }
-        dataStore.saveDelivery(delivery);
+        deliveryRepository.save(delivery);
     }
 
     public Shipment assign(String shipmentId, String driverId, String vehicleId, String routeId) {
@@ -215,10 +229,10 @@ public class ShipmentService {
         shipment.setVehicleId(vehicle.getId());
         if (routeId != null && !routeId.isBlank()) {
             shipment.setRouteId(routeId);
-            Route route = dataStore.findRouteById(routeId).orElse(null);
+            Route route = routeRepository.findById(routeId).orElse(null);
             if (route != null && !route.getShipmentIds().contains(shipment.getId())) {
                 route.getShipmentIds().add(shipment.getId());
-                dataStore.saveRoute(route);
+                routeRepository.save(route);
             }
         }
 
@@ -236,7 +250,7 @@ public class ShipmentService {
         }
 
         shipment.setUpdatedAt(LocalDateTime.now());
-        Shipment saved = dataStore.saveShipment(shipment);
+        Shipment saved = repository.save(shipment);
 
         notificationService.addNotification(
                 NotificationType.DRIVER_ASSIGNED,
@@ -254,25 +268,28 @@ public class ShipmentService {
                 null
         );
 
+        auditLogService.recordCurrent("SHIPMENT_RESOURCES_ASSIGNED", "SHIPMENT", shipment.getId(),
+                "Assigned driver " + driver.getName() + " and vehicle " + vehicle.getRegistrationNumber() + (routeId != null ? " on route " + routeId : ""));
+
         return saved;
     }
 
     public List<ShipmentHistory> getHistory(String shipmentId) {
-        return dataStore.findAllShipmentHistories().stream()
+        return historyRepository.findAll().stream()
                 .filter(h -> shipmentId.equalsIgnoreCase(h.getShipmentId()))
                 .sorted(Comparator.comparing(ShipmentHistory::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())))
                 .collect(Collectors.toList());
     }
 
     public void delete(String id) {
-        if (!dataStore.deleteShipment(id)) {
-            throw new ResourceNotFoundException("Shipment not found with ID: " + id);
-        }
+        if (!repository.existsById(id)) throw new ResourceNotFoundException("Shipment not found with ID: " + id);
+        auditLogService.recordCurrent("SHIPMENT_DELETED", "SHIPMENT", id, "Shipment permanently deleted by administrator");
+        repository.deleteById(id);
     }
 
     private void recordHistory(String shipmentId, ShipmentStatus fromStatus, ShipmentStatus toStatus, String remarks, String updatedBy) {
         ShipmentHistory history = ShipmentHistory.builder()
-                .id(dataStore.generateHistoryId())
+                .id("SH-HIST-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .shipmentId(shipmentId)
                 .fromStatus(fromStatus)
                 .toStatus(toStatus)
@@ -280,6 +297,6 @@ public class ShipmentService {
                 .updatedBy(updatedBy != null ? updatedBy : "SYSTEM")
                 .timestamp(LocalDateTime.now())
                 .build();
-        dataStore.saveShipmentHistory(history);
+        historyRepository.save(history);
     }
 }

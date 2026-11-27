@@ -6,7 +6,9 @@ import {
   Package,
   MapPin,
   FileCheck,
-  Send
+  Send,
+  AlertTriangle,
+  RotateCcw
 } from "lucide-react";
 import { deliveryService } from "../../services/deliveryService";
 import { shipmentService } from "../../services/shipmentService";
@@ -15,6 +17,7 @@ import { vehicleService } from "../../services/vehicleService";
 import { StatusBadge } from "../../components/StatusBadge";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { Breadcrumb } from "../../components/Breadcrumb";
+import { Modal } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 export const DeliveryDetailPage = () => {
   const { id } = useParams();
@@ -28,6 +31,12 @@ export const DeliveryDetailPage = () => {
   const [newStatus, setNewStatus] = useState("SCHEDULED");
   const [notes, setNotes] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
+
+  // Exception handling state
+  const [isExceptionModalOpen, setIsExceptionModalOpen] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState("Recipient Not Available / Door Locked");
+  const [exceptionNotes, setExceptionNotes] = useState("");
+  const [isSubmittingException, setIsSubmittingException] = useState(false);
   const fetchDeliveryData = useCallback(async () => {
     if (!id) return;
     setLoading(true);
@@ -68,6 +77,26 @@ export const DeliveryDetailPage = () => {
       setIsUpdating(false);
     }
   };
+
+  const handleReassignException = async (e) => {
+    e.preventDefault();
+    if (!id) return;
+    setIsSubmittingException(true);
+    try {
+      const updated = await deliveryService.reassign(id, {
+        reason: exceptionReason,
+        notes: exceptionNotes
+      });
+      setDelivery(updated);
+      setIsExceptionModalOpen(false);
+      success("Exception Handled", "Delivery marked failed and shipment released to pending queue for reassignment.");
+      fetchDeliveryData();
+    } catch (err) {
+      error("Exception logging failed", err.response?.data?.message || "Could not reassign delivery");
+    } finally {
+      setIsSubmittingException(false);
+    }
+  };
   if (loading && !delivery) {
     return <LoadingSpinner fullPage message="Loading delivery dispatch verification..." />;
   }
@@ -91,7 +120,21 @@ export const DeliveryDetailPage = () => {
     className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
   ><ArrowLeft className="w-5 h-5" /></button><div><div className="flex items-center space-x-3"><h2 className="text-xl font-bold text-slate-900 tracking-tight">
                 Delivery #{delivery.id.slice(-6).toUpperCase()}</h2><StatusBadge status={delivery.status} type="delivery" /></div><p className="text-xs text-slate-500 mt-0.5">
-              Scheduled Date: {delivery.scheduledDate} &bull; Destination: {delivery.destinationCity}</p></div></div></div><div className="grid grid-cols-1 lg:grid-cols-3 gap-6">{
+              Scheduled Date: {delivery.scheduledDate} &bull; Destination: {delivery.destinationCity}</p></div></div><div className="flex items-center space-x-2.5"><button
+    onClick={() => setIsExceptionModalOpen(true)}
+    className="inline-flex items-center px-3.5 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold hover:bg-amber-100 transition-colors"
+  ><AlertTriangle className="w-4 h-4 mr-1.5 text-amber-600" />
+            Report Exception & Reassign
+          </button></div></div>{
+    /* Exception Notice if Delivery has failure/exception */
+  }{(delivery.failureReason || delivery.status === "FAILED" || delivery.status === "FAILED_DELIVERY") && <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start space-x-3 text-xs text-rose-900"><AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" /><div><p className="font-bold text-sm">Delivery Exception Recorded</p><p className="mt-0.5 text-rose-800"><strong className="font-semibold">Reason:</strong> {delivery.failureReason || "Delivery attempt failed"}</p>{delivery.remarks && <p className="mt-0.5 text-rose-700 italic">"{delivery.remarks}"</p>}<div className="mt-2.5"><button
+    onClick={() => {
+      if (shipment?.id) navigate(`/shipments/${shipment.id}`);
+    }}
+    className="inline-flex items-center px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold transition-colors"
+  ><RotateCcw className="w-3.5 h-3.5 mr-1" />
+                  Reassign Consignment Now &rarr;
+                </button></div></div></div>}<div className="grid grid-cols-1 lg:grid-cols-3 gap-6">{
     /* Left Column: Proof of Delivery & Details */
   }<div className="lg:col-span-2 space-y-6">{
     /* Main Delivery Destination */
@@ -139,5 +182,32 @@ export const DeliveryDetailPage = () => {
               </p>{driver ? <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center space-x-3"><div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs">{driver.name.charAt(0)}</div><div><p className="font-bold text-xs text-slate-900">{driver.name}</p><p className="text-[11px] text-slate-500">{driver.phone}</p></div></div> : <p className="text-xs text-slate-400 italic">No driver assigned.</p>}</div><div className="pt-2 border-t border-slate-100"><p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
                 Transport Vehicle
               </p>{vehicle ? <div className="p-3 bg-slate-50 rounded-xl border border-slate-100"><p className="font-mono font-bold text-xs text-slate-900">{vehicle.registrationNumber}</p><p className="text-[11px] text-slate-500">{vehicle.manufacturer} {vehicle.model} ({vehicle.type?.replace("_", " ")})
-                  </p></div> : <p className="text-xs text-slate-400 italic">No vehicle assigned.</p>}</div></div></div></div></div>;
+                  </p></div> : <p className="text-xs text-slate-400 italic">No vehicle assigned.</p>}</div></div></div></div>{
+    /* Exception & Reassign Modal */
+  }<Modal
+    isOpen={isExceptionModalOpen}
+    onClose={() => setIsExceptionModalOpen(false)}
+    title="Log Delivery Exception & Reassign"
+  ><form onSubmit={handleReassignException} className="space-y-4"><div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start space-x-2"><AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" /><div><p className="font-bold">Operational Consignment Reassignment</p><p className="mt-0.5">Recording this exception will release the assigned vehicle payload and driver, returning shipment #{shipment?.id ? shipment.id.slice(-6).toUpperCase() : ""} back to the dispatch queue.</p></div></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Exception Category / Primary Reason</label><select
+    value={exceptionReason}
+    onChange={(e) => setExceptionReason(e.target.value)}
+    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800"
+  ><option value="Recipient Not Available / Door Locked">Recipient Not Available / Door Locked</option><option value="Incorrect / Incomplete Destination Address">Incorrect / Incomplete Destination Address</option><option value="Vehicle Mechanical Breakdown">Vehicle Mechanical Breakdown</option><option value="Customer Refused Delivery / Cancelled">Customer Refused Delivery / Cancelled</option><option value="Severe Road Congestion / Weather Delay">Severe Road Congestion / Weather Delay</option><option value="Damaged Parcel / Packaging Compromised">Damaged Parcel / Packaging Compromised</option><option value="Other Operational Impediment">Other Operational Impediment</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Incident Details & Resolution Notes</label><textarea
+    rows={3}
+    required
+    value={exceptionNotes}
+    onChange={(e) => setExceptionNotes(e.target.value)}
+    placeholder="Describe the roadblock encountered and recommended reassignment action..."
+    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800"
+  /></div><div className="flex justify-end space-x-2.5 pt-4 border-t border-slate-100"><button
+    type="button"
+    onClick={() => setIsExceptionModalOpen(false)}
+    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
+  >
+              Cancel
+            </button><button
+    type="submit"
+    disabled={isSubmittingException}
+    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-all flex items-center space-x-1.5 disabled:opacity-50"
+  >{isSubmittingException ? "Processing Reassignment..." : "Confirm Exception & Reassign"}</button></div></form></Modal></div>;
 };

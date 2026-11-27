@@ -10,6 +10,7 @@ import {
   Warehouse,
   PackageCheck,
   Shield,
+  ClipboardList,
   Bell,
   Settings,
   User,
@@ -29,7 +30,9 @@ export const AdminLayout = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
 
-  const navItems = [
+  const isAdmin = user?.role === "ADMIN";
+
+  const allNavItems = [
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { label: "Shipments", path: "/shipments", icon: Package },
     { label: "Fleet Management", path: "/fleet", icon: Truck },
@@ -38,11 +41,18 @@ export const AdminLayout = () => {
     { label: "Customers", path: "/customers", icon: UserCheck },
     { label: "Warehouses", path: "/warehouses", icon: Warehouse },
     { label: "Deliveries", path: "/deliveries", icon: PackageCheck },
-    { label: "User Management", path: "/users", icon: Shield },
+    ...(isAdmin
+      ? [
+          { label: "User Management", path: "/users", icon: Shield },
+          { label: "Activity & Audit", path: "/audit-logs", icon: ClipboardList }
+        ]
+      : []),
     { label: "Notifications", path: "/notifications", icon: Bell, badge: unreadCount },
-    { label: "Settings", path: "/settings", icon: Settings },
+    ...(isAdmin ? [{ label: "Settings", path: "/settings", icon: Settings }] : []),
     { label: "My Profile", path: "/profile", icon: User }
   ];
+
+  const navItems = allNavItems;
 
   const handleLogout = () => {
     logout();

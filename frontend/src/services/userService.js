@@ -17,7 +17,20 @@ export const userService = {
     return res.data.data;
   },
   toggleStatus: async (id, active) => {
-    const res = await api.patch(`/users/${id}/status`, { active });
+    const endpoint = active ? `/users/${id}/activate` : `/users/${id}/deactivate`;
+    const res = await api.patch(endpoint);
+    return res.data.data;
+  },
+  activate: async (id) => {
+    const res = await api.patch(`/users/${id}/activate`);
+    return res.data.data;
+  },
+  deactivate: async (id) => {
+    const res = await api.patch(`/users/${id}/deactivate`);
+    return res.data.data;
+  },
+  resetPassword: async (id, newPassword) => {
+    const res = await api.patch(`/users/${id}/reset-password`, { newPassword });
     return res.data.data;
   },
   delete: async (id) => {

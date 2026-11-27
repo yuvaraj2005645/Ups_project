@@ -31,6 +31,10 @@ export const deliveryService = {
     const res = await api.post(`/deliveries/${id}/proof`, proofData);
     return res.data.data;
   },
+  reassign: async (id, exceptionData) => {
+    const res = await api.post(`/deliveries/${id}/reassign`, exceptionData);
+    return res.data.data;
+  },
   getByDriverId: async (driverId) => {
     const res = await api.get("/deliveries", { params: { driverId } });
     return res.data.data;

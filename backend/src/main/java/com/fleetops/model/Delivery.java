@@ -1,5 +1,6 @@
 package com.fleetops.model;
 
+import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -12,23 +13,42 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@Entity
+@Table(name = "deliveries")
 public class Delivery {
+    @Id
     private String id; // DL-001
+    @Column(name="shipment_id")
     private String shipmentId;
+    @Column(name="driver_id")
     private String driverId;
+    @Column(name="vehicle_id")
     private String vehicleId;
+    @Column(name="route_id")
     private String routeId;
+    @Column(name="destination_address")
     private String destinationAddress;
+    @Column(name="destination_city")
     private String destinationCity;
+    @Column(name="scheduled_date")
     private LocalDate scheduledDate;
+    @Column(name="delivery_date")
     private LocalDateTime deliveryDate;
-    private DeliveryStatus status; // SCHEDULED, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, FAILED, RETURNED
+    @Enumerated(EnumType.STRING)
+    private DeliveryStatus status;
+    @Column(name="receiver_name")
     private String receiverName;
+    @Column(name="receiver_phone")
     private String receiverPhone;
+    @Column(name="receiver_relationship")
     private String receiverRelationship;
     private String remarks;
+    @Column(name="proof_photo_base64")
     private String proofPhotoBase64;
+    @Column(name="signature_base64")
     private String signatureBase64;
+    @Column(name="created_at")
     private LocalDateTime createdAt;
+    @Column(name="failure_reason")
     private String failureReason;
 }

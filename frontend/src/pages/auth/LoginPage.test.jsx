@@ -52,37 +52,14 @@ describe("LoginPage", () => {
     vi.useRealTimers();
   });
 
-  it("renders all role choices, demo credentials, and login controls", () => {
+  it("renders role choices and login controls", () => {
     const container = renderLoginPage();
 
     expect(container.querySelectorAll(".login-role-card")).toHaveLength(3);
-    expect(container.querySelectorAll(".login-demo-card")).toHaveLength(3);
     expect(container.querySelector("#login-email")).not.toBeNull();
     expect(container.querySelector("#login-password")).not.toBeNull();
     expect(container.querySelector("#remember-me")).not.toBeNull();
     expect(container.querySelector(".login-submit")).not.toBeNull();
   });
 
-  it("fills the selected demo account and submits through the existing auth flow", async () => {
-    vi.useFakeTimers();
-    const container = renderLoginPage();
-    const driverDemo = container.querySelectorAll(".login-demo-card")[2];
-
-    act(() => driverDemo.click());
-    act(() => vi.advanceTimersByTime(250));
-
-    expect(container.querySelector("#login-email").value).toBe("driver@fleetops.com");
-    expect(container.querySelector("#login-password").value).toBe("Driver@123");
-    expect(container.querySelectorAll(".login-role-card")[2].getAttribute("aria-pressed")).toBe("true");
-
-    await act(async () => {
-      container.querySelector("form").dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true })
-      );
-      await Promise.resolve();
-    });
-
-    expect(authMocks.login).toHaveBeenCalledWith("driver@fleetops.com", "Driver@123");
-    expect(authMocks.success).toHaveBeenCalled();
-  });
 });

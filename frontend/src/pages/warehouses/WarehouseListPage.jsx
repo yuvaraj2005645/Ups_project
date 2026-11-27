@@ -15,9 +15,13 @@ import { Modal } from "../../components/Modal";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
+
 export const WarehouseListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -110,12 +114,12 @@ export const WarehouseListPage = () => {
             Warehouses & Logistics Hubs
           </h2><p className="text-xs text-slate-500 mt-0.5">
             Regional cross-docking facilities, storage capacities, and fleet stationing bays.
-          </p></div><button
+          </p></div>{isAdmin && <button
     onClick={openCreateModal}
     className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
   ><Plus className="w-4 h-4 mr-1.5" />
           Add Warehouse
-        </button></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+        </button>}</div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by facility name, code, city..."
@@ -139,10 +143,10 @@ export const WarehouseListPage = () => {
     /></div></div><div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between"><div className="flex items-center space-x-1.5 text-xs text-slate-600"><Truck className="w-4 h-4 text-slate-400" /><span>{w.managerName || "Manager"}</span></div><div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
       onClick={() => navigate(`/warehouses/${w.id}`)}
       className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
-    ><Eye className="w-4 h-4" /></button><button
+    ><Eye className="w-4 h-4" /></button>{isAdmin && <button
       onClick={() => setDeleteTargetId(w.id)}
       className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-    ><Trash2 className="w-4 h-4" /></button></div></div></div>;
+    ><Trash2 className="w-4 h-4" /></button>}</div></div></div>;
   })}</div>}{
     /* Add / Edit Warehouse Modal */
   }<Modal
@@ -187,22 +191,22 @@ export const WarehouseListPage = () => {
     type="number"
     step="0.0001"
     required
-    value={formData.latitude}
-    onChange={(e) => setFormData({ ...formData, lat: Number(e.target.value) })}
+    value={formData.lat ?? formData.latitude ?? ""}
+    onChange={(e) => setFormData({ ...formData, lat: Number(e.target.value), latitude: Number(e.target.value) })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
   /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Longitude</label><input
     type="number"
     step="0.0001"
     required
-    value={formData.longitude}
-    onChange={(e) => setFormData({ ...formData, lng: Number(e.target.value) })}
+    value={formData.lng ?? formData.longitude ?? ""}
+    onChange={(e) => setFormData({ ...formData, lng: Number(e.target.value), longitude: Number(e.target.value) })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
   /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">
                 Total Capacity (m&sup3;)
               </label><input
     type="number"
     required
-    value={formData.totalCapacityM3}
+    value={formData.totalCapacityM3 ?? ""}
     onChange={(e) => setFormData({ ...formData, totalCapacityM3: Number(e.target.value) })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
   /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -210,8 +214,8 @@ export const WarehouseListPage = () => {
               </label><input
     type="number"
     required
-    value={formData.usedCapacityM3}
-    onChange={(e) => setFormData({ ...formData, usedCapacityM3: Number(e.target.value) })}
+    value={formData.occupiedCapacityM3 ?? formData.usedCapacityM3 ?? 0}
+    onChange={(e) => setFormData({ ...formData, occupiedCapacityM3: Number(e.target.value), usedCapacityM3: Number(e.target.value) })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
   /></div></div><div className="flex justify-end space-x-2.5 pt-4 border-t border-slate-100"><button
     type="button"

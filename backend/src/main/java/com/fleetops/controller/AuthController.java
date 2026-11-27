@@ -22,15 +22,27 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
     }
 
+    @PostMapping("/register")
+    public ResponseEntity<ApiResponse<UserDTO>> register(@Valid @RequestBody RegisterRequest request) {
+        UserDTO response = authService.register(request);
+        return ResponseEntity.ok(ApiResponse.ok("Registration successful. Please sign in with your new credentials.", response));
+    }
+
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        String msg = authService.forgotPassword(request.getEmail());
+        String msg = authService.sendOtp(request.getEmail());
         return ResponseEntity.ok(ApiResponse.ok(msg, null));
+    }
+
+    @PostMapping("/verify-otp")
+    public ResponseEntity<ApiResponse<VerifyOtpResponse>> verifyOtp(@Valid @RequestBody VerifyOtpRequest request) {
+        VerifyOtpResponse response = authService.verifyOtp(request);
+        return ResponseEntity.ok(ApiResponse.ok(response.getMessage(), response));
     }
 
     @PostMapping("/reset-password")
     public ResponseEntity<ApiResponse<String>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        String msg = authService.resetPassword(request.getEmail(), request.getNewPassword());
+        String msg = authService.resetPassword(request);
         return ResponseEntity.ok(ApiResponse.ok(msg, null));
     }
 

@@ -5,31 +5,33 @@ import com.fleetops.dto.UpdateWarehouseRequest;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.Warehouse;
 import com.fleetops.model.WarehouseStatus;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.WarehouseRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class WarehouseService {
 
-    private final InMemoryDataStore dataStore;
+    private final WarehouseRepository repository;
 
     public List<Warehouse> getAll() {
-        return dataStore.findAllWarehouses();
+        return repository.findAll();
     }
 
     public Warehouse getById(String id) {
-        return dataStore.findWarehouseById(id)
+        return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Warehouse not found with ID: " + id));
     }
 
     public Warehouse create(CreateWarehouseRequest request) {
         Warehouse warehouse = Warehouse.builder()
-                .id(dataStore.generateWarehouseId())
+                .id("WH-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .name(request.getName())
                 .address(request.getAddress())
                 .city(request.getCity())
@@ -43,7 +45,7 @@ public class WarehouseService {
                 .status(request.getStatus() != null ? request.getStatus() : WarehouseStatus.ACTIVE)
                 .createdAt(LocalDateTime.now())
                 .build();
-        return dataStore.saveWarehouse(warehouse);
+        return repository.save(warehouse);
     }
 
     public Warehouse update(String id, UpdateWarehouseRequest request) {
@@ -61,19 +63,18 @@ public class WarehouseService {
         if (request.getOccupiedCapacityM3() != null) warehouse.setOccupiedCapacityM3(request.getOccupiedCapacityM3());
         if (request.getStatus() != null) warehouse.setStatus(request.getStatus());
 
-        return dataStore.saveWarehouse(warehouse);
+        return repository.save(warehouse);
     }
 
     public void updateStorage(String id, double volumeDeltaM3) {
         Warehouse warehouse = getById(id);
         double newOccupied = Math.max(0, warehouse.getOccupiedCapacityM3() + volumeDeltaM3);
         warehouse.setOccupiedCapacityM3(Math.min(warehouse.getTotalCapacityM3(), newOccupied));
-        dataStore.saveWarehouse(warehouse);
+        repository.save(warehouse);
     }
 
     public void delete(String id) {
-        if (!dataStore.deleteWarehouse(id)) {
-            throw new ResourceNotFoundException("Warehouse not found with ID: " + id);
-        }
+        if (!repository.existsById(id)) throw new ResourceNotFoundException("Warehouse not found with ID: " + id);
+        repository.deleteById(id);
     }
 }

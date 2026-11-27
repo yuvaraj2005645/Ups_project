@@ -3,10 +3,11 @@ import { useNavigate, Link } from "react-router-dom";
 import {
   Eye, EyeOff, Lock, Mail, ShieldCheck, Navigation, Truck,
   AlertCircle, ArrowRight, CheckCircle2, Package, MapPin,
-  Activity, Users, BarChart3, Clock, Shield
+  Activity, Users, BarChart3, Clock, Shield, User
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../components/Toast";
+import { authService } from "../../services/authService";
 import "./LoginPage.css";
 
 /* ─────────────────────────────────────────────────────────
@@ -18,8 +19,6 @@ const ROLES = {
     label: "Admin",
     tagline: "Enterprise Control Center",
     icon: ShieldCheck,
-    email: "admin@fleetops.com",
-    password: "Admin@123",
     // Left panel
     headline: "Command Your Entire Logistics Network",
     description:
@@ -58,8 +57,6 @@ const ROLES = {
     label: "Dispatcher",
     tagline: "Operations Command Center",
     icon: Navigation,
-    email: "dispatcher@fleetops.com",
-    password: "Dispatch@123",
     headline: "Coordinate Every Delivery. Control Every Route.",
     description:
       "Monitor shipments, assign drivers, optimise delivery routes and coordinate logistics operations in real time.",
@@ -94,8 +91,6 @@ const ROLES = {
     label: "Driver",
     tagline: "Driver Workspace",
     icon: Truck,
-    email: "driver@fleetops.com",
-    password: "Driver@123",
     headline: "Your Route. Your Deliveries. Your Journey.",
     description:
       "Access your assigned shipments, navigate delivery routes, update status and complete deliveries efficiently.",
@@ -411,8 +406,14 @@ export const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
+
+  // Registration state (Dispatcher & Driver only)
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const role = ROLES[activeRole];
   const Illustration = ILLUSTRATIONS[activeRole];
@@ -420,25 +421,22 @@ export const LoginPage = () => {
   /* Role switch — fade out / in left panel */
   const handleRoleChange = (roleId) => {
     if (roleId === activeRole) return;
+    if (roleId === "ADMIN") {
+      setIsRegisterMode(false);
+    }
     setPanelVisible(false);
     setTimeout(() => {
       setActiveRole(roleId);
       setPanelVisible(true);
     }, 220);
     setErrorMsg(null);
-  };
-
-  /* Fill demo credentials for the selected role */
-  const fillDemo = (roleId) => {
-    const r = ROLES[roleId];
-    setEmail(r.email);
-    setPassword(r.password);
-    setErrorMsg(null);
+    setSuccessMsg(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSuccessMsg(null);
     if (!email.trim()) { setErrorMsg("Please enter your email address."); return; }
     if (!password) { setErrorMsg("Please enter your password."); return; }
     setIsLoading(true);
@@ -455,6 +453,63 @@ export const LoginPage = () => {
         err.response?.data?.message ||
         err.message ||
         "Invalid credentials. Please verify your email and password.";
+      setErrorMsg(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!fullName.trim()) {
+      setErrorMsg("Please enter your full name.");
+      return;
+    }
+    if (!email.trim()) {
+      setErrorMsg("Please enter your email address.");
+      return;
+    }
+    if (!password) {
+      setErrorMsg("Please enter a password.");
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMsg("Password must be at least 8 characters long.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg("Passwords do not match.");
+      return;
+    }
+
+    if (activeRole !== "DISPATCHER" && activeRole !== "DRIVER") {
+      setErrorMsg("Registration is only permitted for Dispatcher and Driver roles.");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await authService.register({
+        name: fullName.trim(),
+        email: email.trim(),
+        password,
+        confirmPassword,
+        role: activeRole,
+      });
+
+      success("Account Created!", "Registration successful. Please sign in with your credentials.");
+      setSuccessMsg("Registration successful! Please sign in with your new credentials.");
+      setIsRegisterMode(false);
+      setPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        err.message ||
+        "Registration failed. Please check your details.";
       setErrorMsg(msg);
     } finally {
       setIsLoading(false);
@@ -697,14 +752,26 @@ export const LoginPage = () => {
               />
 
               <div className="login-card-body">
-                {/* Welcome heading */}
+                {/* Welcome / Mode heading */}
                 <div className="login-welcome mb-6">
                   <h2 className="text-xl font-extrabold text-slate-900 tracking-tight mb-1"
                     style={{ letterSpacing: "-0.025em" }}>
-                    {role.welcomeTitle}
+                    {isRegisterMode ? `Create ${role.label} Account` : role.welcomeTitle}
                   </h2>
-                  <p className="text-sm text-slate-500">{role.welcomeSub}</p>
+                  <p className="text-sm text-slate-500">
+                    {isRegisterMode
+                      ? `Enter your details to register as a new ${role.label.toLowerCase()}.`
+                      : role.welcomeSub}
+                  </p>
                 </div>
+
+                {/* Success banner */}
+                {successMsg && (
+                  <div className="flex items-start gap-2.5 mb-5 px-4 py-3 rounded-xl text-xs bg-emerald-50 border border-emerald-200 text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{successMsg}</span>
+                  </div>
+                )}
 
                 {/* Error banner */}
                 {errorMsg && (
@@ -723,217 +790,372 @@ export const LoginPage = () => {
                 )}
 
                 {/* ── FORM ── */}
-                <form onSubmit={handleSubmit} className="login-form" noValidate>
-
-                  {/* Email */}
-                  <div>
-                    <label
-                      htmlFor="login-email"
-                      className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
-                    >
-                      Email Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                      <input
-                        id="login-email"
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="e.g. admin@fleetops.com"
-                        autoComplete="username"
-                        className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
-                        style={{ "--focus-ring": role.accent }}
-                        onFocus={e => {
-                          e.target.style.borderColor = role.accent;
-                          e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
-                          e.target.style.background = "#fff";
-                        }}
-                        onBlur={e => {
-                          e.target.style.borderColor = "#E2E8F0";
-                          e.target.style.boxShadow = "none";
-                          e.target.style.background = "#F8FAFC";
-                        }}
-                      />
+                {isRegisterMode ? (
+                  <form onSubmit={handleRegister} className="login-form space-y-4" noValidate>
+                    {/* Role selector for registration (Dispatcher or Driver only - NO Admin) */}
+                    <div>
+                      <label className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                        Register As Role
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRoleChange("DISPATCHER")}
+                          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                            activeRole === "DISPATCHER"
+                              ? "border-purple-600 bg-purple-50 text-purple-700 shadow-sm"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Navigation className="w-3.5 h-3.5" />
+                          Dispatcher
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRoleChange("DRIVER")}
+                          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                            activeRole === "DRIVER"
+                              ? "border-emerald-600 bg-emerald-50 text-emerald-700 shadow-sm"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          Driver
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Password */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
+                    {/* Full Name */}
+                    <div>
                       <label
-                        htmlFor="login-password"
-                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider"
+                        htmlFor="register-name"
+                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
+                      >
+                        Full Name
+                      </label>
+                      <div className="relative">
+                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="register-name"
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="e.g. Priya Nair"
+                          className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Email */}
+                    <div>
+                      <label
+                        htmlFor="register-email"
+                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
+                      >
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="register-email"
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="e.g. priya@fleetops.com"
+                          className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Password */}
+                    <div>
+                      <label
+                        htmlFor="register-password"
+                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
                       >
                         Password
                       </label>
-                      <Link
-                        to="/forgot-password"
-                        className="text-xs font-semibold transition-colors hover:underline"
-                        style={{ color: role.accent }}
-                      >
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                      <input
-                        id="login-password"
-                        type={showPassword ? "text" : "password"}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter your password"
-                        autoComplete="current-password"
-                        className="login-input w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
-                        onFocus={e => {
-                          e.target.style.borderColor = role.accent;
-                          e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
-                          e.target.style.background = "#fff";
-                        }}
-                        onBlur={e => {
-                          e.target.style.borderColor = "#E2E8F0";
-                          e.target.style.boxShadow = "none";
-                          e.target.style.background = "#F8FAFC";
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Remember me */}
-                  <label className="login-remember flex items-center gap-2.5 cursor-pointer select-none w-fit">
-                    <div className="relative">
-                      <input
-                        id="remember-me"
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => setRememberMe(e.target.checked)}
-                        className="sr-only"
-                      />
-                      <div
-                        className="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all"
-                        style={{
-                          borderColor: rememberMe ? role.accent : "#CBD5E1",
-                          background: rememberMe ? role.accent : "transparent",
-                        }}
-                        onClick={() => setRememberMe(!rememberMe)}
-                      >
-                        {rememberMe && (
-                          <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
-                            <polyline points="2,6 5,9 10,3" stroke="#fff" strokeWidth="2"
-                              strokeLinecap="round" strokeLinejoin="round"/>
-                          </svg>
-                        )}
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="register-password"
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="At least 8 characters"
+                          className="login-input w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
                       </div>
                     </div>
-                    <span className="text-sm text-slate-600">Remember me on this device</span>
-                  </label>
 
-                  {/* Submit */}
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="login-submit w-full flex items-center justify-center gap-2.5 py-2.5 rounded-xl text-white text-sm font-bold tracking-wide transition-all duration-300 disabled:opacity-70 disabled:cursor-wait"
-                    style={btnStyle}
-                    onMouseEnter={e => {
-                      if (!isLoading)
-                        e.currentTarget.style.filter = "brightness(1.08)";
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.filter = "none";
-                    }}
-                  >
-                    {isLoading ? (
-                      <>
-                        <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                          <circle className="opacity-25" cx="12" cy="12" r="10"
-                            stroke="white" strokeWidth="3"/>
-                          <path className="opacity-80" fill="white"
-                            d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z"/>
-                        </svg>
-                        Signing in...
-                      </>
-                    ) : (
-                      <>
+                    {/* Confirm Password */}
+                    <div>
+                      <label
+                        htmlFor="register-confirm-password"
+                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
+                      >
+                        Confirm Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="register-confirm-password"
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter your password"
+                          className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Register Submit */}
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="login-submit w-full flex items-center justify-center gap-2.5 py-2.5 rounded-xl text-white text-sm font-bold tracking-wide transition-all duration-300 disabled:opacity-70 disabled:cursor-wait mt-2"
+                      style={btnStyle}
+                    >
+                      {isLoading ? "Creating Account..." : `Register as ${role.label}`}
+                    </button>
+
+                    {/* Switch to Sign In */}
+                    <div className="mt-4 text-center text-xs text-slate-500 pt-3 border-t border-slate-100">
+                      Already have an account?{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsRegisterMode(false);
+                          setErrorMsg(null);
+                          setSuccessMsg(null);
+                        }}
+                        className="font-bold hover:underline transition-colors"
+                        style={{ color: role.accent }}
+                      >
                         Sign In
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                </form>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSubmit} className="login-form" noValidate>
 
-                {/* ── DEMO CREDENTIALS ── */}
-                <div className="login-demo-section mt-7 pt-6 border-t border-slate-100">
-                  <div className="login-demo-heading flex items-center gap-3 mb-4">
-                    <div className="flex-1 h-px bg-slate-100" />
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">
-                      Quick Demo
-                    </span>
-                    <div className="flex-1 h-px bg-slate-100" />
-                  </div>
-                  <div className="login-demo-grid grid grid-cols-3 gap-2">
-                    {ROLE_ORDER.map((roleId) => {
-                      const r = ROLES[roleId];
-                      const Icon = r.icon;
-                      const isSelected = email === r.email;
-                      const isCurrentRole = roleId === activeRole;
-                      return (
+                    {/* Email */}
+                    <div>
+                      <label
+                        htmlFor="login-email"
+                        className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
+                      >
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="login-email"
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="e.g. admin@fleetops.com"
+                          autoComplete="username"
+                          className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          style={{ "--focus-ring": role.accent }}
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Password */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <label
+                          htmlFor="login-password"
+                          className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider"
+                        >
+                          Password
+                        </label>
+                        <Link
+                          to="/forgot-password"
+                          className="text-xs font-semibold transition-colors hover:underline"
+                          style={{ color: role.accent }}
+                        >
+                          Forgot password?
+                        </Link>
+                      </div>
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          id="login-password"
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Enter your password"
+                          autoComplete="current-password"
+                          className="login-input w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
+                          onFocus={e => {
+                            e.target.style.borderColor = role.accent;
+                            e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                            e.target.style.background = "#fff";
+                          }}
+                          onBlur={e => {
+                            e.target.style.borderColor = "#E2E8F0";
+                            e.target.style.boxShadow = "none";
+                            e.target.style.background = "#F8FAFC";
+                          }}
+                        />
                         <button
-                          key={roleId}
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Remember me */}
+                    <label className="login-remember flex items-center gap-2.5 cursor-pointer select-none w-fit">
+                      <div className="relative">
+                        <input
+                          id="remember-me"
+                          type="checkbox"
+                          checked={rememberMe}
+                          onChange={(e) => setRememberMe(e.target.checked)}
+                          className="sr-only"
+                        />
+                        <div
+                          className="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all"
+                          style={{
+                            borderColor: rememberMe ? role.accent : "#CBD5E1",
+                            background: rememberMe ? role.accent : "transparent",
+                          }}
+                          onClick={() => setRememberMe(!rememberMe)}
+                        >
+                          {rememberMe && (
+                            <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
+                              <polyline points="2,6 5,9 10,3" stroke="#fff" strokeWidth="2"
+                                strokeLinecap="round" strokeLinejoin="round"/>
+                            </svg>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-sm text-slate-600">Remember me on this device</span>
+                    </label>
+
+                    {/* Submit */}
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="login-submit w-full flex items-center justify-center gap-2.5 py-2.5 rounded-xl text-white text-sm font-bold tracking-wide transition-all duration-300 disabled:opacity-70 disabled:cursor-wait"
+                      style={btnStyle}
+                      onMouseEnter={e => {
+                        if (!isLoading)
+                          e.currentTarget.style.filter = "brightness(1.08)";
+                      }}
+                      onMouseLeave={e => {
+                        e.currentTarget.style.filter = "none";
+                      }}
+                    >
+                      {isLoading ? (
+                        <>
+                          <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                            <circle className="opacity-25" cx="12" cy="12" r="10"
+                              stroke="white" strokeWidth="3"/>
+                            <path className="opacity-80" fill="white"
+                              d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z"/>
+                          </svg>
+                          Signing in...
+                        </>
+                      ) : (
+                        <>
+                          Sign In
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+
+                    {/* Register Option - ONLY for Dispatcher and Driver, NEVER for Admin */}
+                    {(activeRole === "DISPATCHER" || activeRole === "DRIVER") && (
+                      <div className="mt-5 text-center text-xs text-slate-500 pt-3 border-t border-slate-100">
+                        Don't have an account?{" "}
+                        <button
                           type="button"
                           onClick={() => {
-                            handleRoleChange(roleId);
-                            fillDemo(roleId);
+                            setIsRegisterMode(true);
+                            setErrorMsg(null);
+                            setSuccessMsg(null);
                           }}
-                          className="login-demo-card flex flex-col items-center gap-1.5 px-2 py-3 rounded-xl transition-all duration-200"
-                          style={{
-                            background: isSelected ? r.accentBg : "#F8FAFC",
-                            border: isSelected
-                              ? `1.5px solid ${r.ring}`
-                              : "1.5px solid #E2E8F0",
-                            transform: isSelected ? "translateY(-1px)" : "none",
-                            boxShadow: isSelected ? `0 4px 12px ${r.glow.replace("0.35","0.12")}` : "none",
-                          }}
-                          aria-pressed={isSelected}
+                          className="font-bold hover:underline transition-colors"
+                          style={{ color: role.accent }}
                         >
-                          <div
-                            className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors"
-                            style={{ background: isSelected ? r.accentBg : "#F1F5F9" }}
-                          >
-                            <Icon
-                              className="w-4 h-4"
-                              style={{ color: isSelected ? r.accentText : "#64748B" }}
-                            />
-                          </div>
-                          <span
-                            className="text-[11px] font-bold"
-                            style={{ color: isSelected ? r.accentText : "#64748B" }}
-                          >
-                            {r.label}
-                          </span>
-                          <span
-                            className="text-[9px] text-center leading-tight"
-                            style={{ color: isSelected ? r.accent : "#94A3B8" }}
-                          >
-                            {r.email.split("@")[0]}
-                          </span>
+                          Register as {role.label}
                         </button>
-                      );
-                    })}
-                  </div>
-                  <p className="login-demo-hint text-center text-xs text-slate-400 mt-3">
-                    Select a profile to auto-fill credentials · then click Sign In
-                  </p>
-                </div>
+                      </div>
+                    )}
+                  </form>
+                )}
+
               </div>
             </div>
 

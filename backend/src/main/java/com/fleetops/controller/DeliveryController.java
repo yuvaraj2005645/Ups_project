@@ -3,6 +3,7 @@ package com.fleetops.controller;
 import com.fleetops.dto.ApiResponse;
 import com.fleetops.dto.CreateDeliveryRequest;
 import com.fleetops.dto.ProofOfDeliveryRequest;
+import com.fleetops.dto.ReassignDeliveryRequest;
 import com.fleetops.dto.UpdateDeliveryStatusRequest;
 import com.fleetops.model.Delivery;
 import com.fleetops.model.Driver;
@@ -83,6 +84,16 @@ public class DeliveryController {
         assertDriverOwnsDelivery(userDetails, delivery);
         Delivery updated = deliveryService.submitProof(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Proof of delivery submitted successfully", updated));
+    }
+
+    @PostMapping("/{id}/reassign")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<Delivery>> reassignDelivery(
+            @PathVariable String id,
+            @Valid @RequestBody ReassignDeliveryRequest request
+    ) {
+        Delivery updated = deliveryService.recordExceptionAndReassign(id, request.getReason(), request.getNotes());
+        return ResponseEntity.ok(ApiResponse.ok("Delivery exception recorded and shipment returned to pending queue for reassignment", updated));
     }
 
     @DeleteMapping("/{id}")

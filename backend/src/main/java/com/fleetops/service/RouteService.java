@@ -4,9 +4,13 @@ import com.fleetops.dto.*;
 import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.*;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.RouteRepository;
+import com.fleetops.repository.WarehouseRepository;
+import com.fleetops.repository.DriverRepository;
+import com.fleetops.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -15,20 +19,25 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class RouteService {
 
-    private final InMemoryDataStore dataStore;
+    private final RouteRepository repository;
+    private final WarehouseRepository warehouseRepository;
+    private final DriverRepository driverRepository;
+    private final VehicleRepository vehicleRepository;
     private final DriverService driverService;
     private final VehicleService vehicleService;
+    private final AuditLogService auditLogService;
 
     public List<Route> getAll(String driverId) {
-        return dataStore.findAllRoutes().stream()
+        return repository.findAll().stream()
                 .filter(r -> driverId == null || driverId.equals(r.getDriverId()))
                 .collect(java.util.stream.Collectors.toList());
     }
 
     public Route getById(String id) {
-        return dataStore.findRouteById(id)
+        return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Route not found with ID: " + id));
     }
 
@@ -56,7 +65,7 @@ public class RouteService {
         int estDuration = (int) Math.round((totalDist / 45.0) * 60.0); // 45km/h avg speed
 
         Route route = Route.builder()
-                .id(dataStore.generateRouteId())
+                .id("RT-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .name(request.getName())
                 .warehouseId(request.getWarehouseId())
                 .originName(request.getOriginName())
@@ -73,7 +82,10 @@ public class RouteService {
                 .optimized(false)
                 .build();
 
-        return dataStore.saveRoute(route);
+        Route saved = repository.save(route);
+        auditLogService.recordCurrent("ROUTE_CREATED", "ROUTE", saved.getId(),
+                "Route " + saved.getName() + " created with " + stops.size() + " stops (" + saved.getTotalDistanceKm() + " km)");
+        return saved;
     }
 
     public Route update(String id, UpdateRouteRequest request) {
@@ -108,13 +120,13 @@ public class RouteService {
             route.setEstimatedDurationMin((int) Math.round((dist / 45.0) * 60.0));
         }
 
-        return dataStore.saveRoute(route);
+        return repository.save(route);
     }
 
     public void delete(String id) {
-        if (!dataStore.deleteRoute(id)) {
-            throw new ResourceNotFoundException("Route not found with ID: " + id);
-        }
+        if (!repository.existsById(id)) throw new ResourceNotFoundException("Route not found with ID: " + id);
+        auditLogService.recordCurrent("ROUTE_DELETED", "ROUTE", id, "Route deleted by administrator");
+        repository.deleteById(id);
     }
 
     public RouteOptimizationResponse optimize(OptimizeRouteRequest request) {
@@ -124,7 +136,7 @@ public class RouteService {
 
         RouteStop origin;
         if (request.getWarehouseId() != null && !request.getWarehouseId().isBlank()) {
-            Warehouse wh = dataStore.findWarehouseById(request.getWarehouseId()).orElse(null);
+            Warehouse wh = warehouseRepository.findById(request.getWarehouseId()).orElse(null);
             if (wh != null) {
                 origin = RouteStop.builder()
                         .sequence(0)
@@ -214,13 +226,16 @@ public class RouteService {
 
         driver.setStatus(DriverStatus.ON_DELIVERY);
         driver.setVehicleId(vehicle.getId());
-        dataStore.saveDriver(driver);
+        driverRepository.save(driver);
 
         vehicle.setStatus(VehicleStatus.IN_TRANSIT);
         vehicle.setDriverId(driver.getId());
-        dataStore.saveVehicle(vehicle);
+        vehicleRepository.save(vehicle);
 
-        return dataStore.saveRoute(route);
+        Route saved = repository.save(route);
+        auditLogService.recordCurrent("ROUTE_DISPATCHED", "ROUTE", route.getId(),
+                "Dispatched route " + route.getName() + " to driver " + driver.getName() + " with vehicle " + vehicle.getRegistrationNumber());
+        return saved;
     }
 
     private List<RouteStop> optimizeStops(RouteStop origin, List<RouteStop> stops) {
