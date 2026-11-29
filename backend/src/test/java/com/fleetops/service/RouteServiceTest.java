@@ -45,6 +45,9 @@ public class RouteServiceTest {
     @Mock
     private VehicleService vehicleService;
 
+    @Mock
+    private AuditLogService auditLogService;
+
     @InjectMocks
     private RouteService routeService;
 

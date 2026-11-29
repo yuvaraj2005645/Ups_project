@@ -14,6 +14,8 @@ import {
   Truck,
   User,
   Weight,
+  Mic,
+  AlertTriangle
 } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
@@ -21,6 +23,8 @@ import { customerService } from "../../services/customerService";
 import { driverService } from "../../services/driverService";
 import { shipmentService } from "../../services/shipmentService";
 import { vehicleService } from "../../services/vehicleService";
+import { VoiceDeliveryUpdateModal } from "../../components/ai/VoiceDeliveryUpdateModal";
+import { DeliveryExceptionModal } from "../../components/ai/DeliveryExceptionModal";
 import {
   formatDate,
   formatDateTime,
@@ -119,6 +123,8 @@ export const UpdateStatus = () => {
   const [newStatus, setNewStatus] = useState("");
   const [remarks, setRemarks] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [exceptionModalOpen, setExceptionModalOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -239,7 +245,29 @@ export const UpdateStatus = () => {
   if (loadError) {
     return (
       <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <PageHeader />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setVoiceModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
+          >
+            <Mic className="h-4 w-4" />
+            Voice Update
+          </button>
+          {selected && (
+            <button
+              type="button"
+              onClick={() => setExceptionModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-600 transition-colors"
+            >
+              <AlertTriangle className="h-4 w-4" />
+              Report Exception
+            </button>
+          )}
+        </div>
+      </div>
         <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
           <AlertCircle className="mx-auto mb-3 h-10 w-10 text-rose-500" />
           <h3 className="font-semibold text-slate-900">Shipment data could not be loaded</h3>
@@ -259,7 +287,29 @@ export const UpdateStatus = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <PageHeader />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setVoiceModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
+          >
+            <Mic className="h-4 w-4" />
+            Voice Update
+          </button>
+          {selected && (
+            <button
+              type="button"
+              onClick={() => setExceptionModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-600 transition-colors"
+            >
+              <AlertTriangle className="h-4 w-4" />
+              Report Exception
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard label="Active Shipments" value={activeCount} icon={Package} tone="bg-blue-50 text-blue-600" />
@@ -415,6 +465,24 @@ export const UpdateStatus = () => {
           </section>
         </div>
       )}
+      <VoiceDeliveryUpdateModal
+        isOpen={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        defaultShipmentId={selected?.id}
+        onUpdateConfirmed={async () => {
+          await fetchData();
+          setDetailRefresh((v) => v + 1);
+        }}
+      />
+      <DeliveryExceptionModal
+        isOpen={exceptionModalOpen}
+        onClose={() => setExceptionModalOpen(false)}
+        shipmentId={selected?.id}
+        onExceptionLogged={async () => {
+          await fetchData();
+          setDetailRefresh((v) => v + 1);
+        }}
+      />
     </div>
   );
 };

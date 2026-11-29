@@ -15,6 +15,7 @@ import {
   Truck,
   User,
   X,
+  Sparkles
 } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
@@ -22,6 +23,8 @@ import { customerService } from "../../services/customerService";
 import { deliveryService } from "../../services/deliveryService";
 import { driverService } from "../../services/driverService";
 import { shipmentService } from "../../services/shipmentService";
+import { aiService } from "../../services/aiService";
+import { SmartPodCheckerCard } from "../../components/ai/SmartPodCheckerCard";
 import { formatDate, formatDateTime, formatStatus, getStatusColor } from "../../utils/formatters";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -78,6 +81,29 @@ export const ProofOfDelivery = () => {
   const [photoPreview, setPhotoPreview] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(null);
+  const [podCheckResult, setPodCheckResult] = useState(null);
+  const [checkingPod, setCheckingPod] = useState(false);
+
+  const handleRunPodCheck = async () => {
+    setCheckingPod(true);
+    try {
+      const res = await aiService.checkSmartPod({
+        deliveryId: selectedDelivery?.id,
+        shipmentId: selectedShipment?.id,
+        receiverName: recipientName,
+        receiverPhone: recipientPhone,
+        receiverRelationship: relationship,
+        signatureBase64: signaturePreview,
+        proofPhotoBase64: photoBase64,
+        remarks
+      });
+      setPodCheckResult(res);
+    } catch (err) {
+      console.error("Smart POD check failed:", err);
+    } finally {
+      setCheckingPod(false);
+    }
+  };
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -568,6 +594,23 @@ export const ProofOfDelivery = () => {
                   <span>I confirm that the package has been delivered to the named recipient and that the information provided is accurate.</span>
                 </label>
               </section>
+
+              {/* AI Smart POD Readiness Verification */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700">Smart Completeness Verification</span>
+                  <button
+                    type="button"
+                    onClick={handleRunPodCheck}
+                    disabled={checkingPod}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {checkingPod ? "Verifying..." : "Check POD Readiness"}
+                  </button>
+                </div>
+                {podCheckResult && <SmartPodCheckerCard checkResult={podCheckResult} />}
+              </div>
 
               <button type="submit" disabled={submitting || !confirmed || !hasSignature || !recipientName.trim() || Boolean(detailError)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}

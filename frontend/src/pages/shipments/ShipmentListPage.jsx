@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Eye, Navigation, Trash2, Filter } from "lucide-react";
+import { Plus, Eye, Navigation, Trash2, Filter, Sparkles, Truck } from "lucide-react";
 import { shipmentService } from "../../services/shipmentService";
+import { aiService } from "../../services/aiService";
 import { DataTable } from "../../components/DataTable";
 import { StatusBadge } from "../../components/StatusBadge";
 import { SearchBar } from "../../components/SearchBar";
@@ -10,6 +11,8 @@ import { Pagination } from "../../components/Pagination";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
+import { DelayRiskBadge } from "../../components/ai/DelayRiskBadge";
+import { RecoveryCopilotModal } from "../../components/ai/RecoveryCopilotModal";
 
 export const ShipmentListPage = () => {
   const navigate = useNavigate();
@@ -25,6 +28,9 @@ export const ShipmentListPage = () => {
   const pageSize = 10;
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [recoveryTargetId, setRecoveryTargetId] = useState(null);
+  const [prioritizing, setPrioritizing] = useState(false);
+  const [isPrioritizedView, setIsPrioritizedView] = useState(false);
   const fetchShipments = useCallback(async () => {
     setLoading(true);
     try {
@@ -97,9 +103,24 @@ export const ShipmentListPage = () => {
     },
     {
       key: "status",
-      header: "Status",
+      header: "Status & Risk",
       sortable: true,
-      render: (row) => <StatusBadge status={row.status} type="shipment" />
+      render: (row) => {
+        const isDelayed = row.status === "DELAYED";
+        const isFailed = row.status === "FAILED_DELIVERY";
+        const isUrgent = row.priority === "URGENT";
+        const riskLevel = isDelayed || isFailed ? "HIGH" : (isUrgent ? "MEDIUM" : "LOW");
+        return (
+          <div className="space-y-1">
+            <StatusBadge status={row.status} type="shipment" />
+            {(row.status === "DELAYED" || row.status === "IN_TRANSIT" || row.status === "OUT_FOR_DELIVERY") && (
+              <div>
+                <DelayRiskBadge riskLevel={riskLevel} />
+              </div>
+            )}
+          </div>
+        );
+      }
     },
     {
       key: "expectedDeliveryDate",
@@ -110,7 +131,17 @@ export const ShipmentListPage = () => {
     {
       key: "actions",
       header: "Actions",
-      render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
+      render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}>
+        {(row.status === "DELAYED" || row.status === "FAILED_DELIVERY") && (
+          <button
+            onClick={() => setRecoveryTargetId(row.id)}
+            className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
+            title="AI Recovery Copilot"
+          >
+            <Sparkles className="w-4 h-4 text-blue-600 animate-pulse" />
+          </button>
+        )}
+        <button
         onClick={() => navigate(`/shipments/${row.id}`)}
         className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
@@ -129,12 +160,45 @@ export const ShipmentListPage = () => {
     /* Header bar */
   }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Shipments Directory</h2><p className="text-xs text-slate-500 mt-0.5">
             Manage packages, order fulfillment states, and vehicle consignments.
-          </p></div><button
+          </p></div><div className="flex items-center gap-2 self-start sm:self-auto"><button
+            onClick={async () => {
+              if (isPrioritizedView) {
+                setIsPrioritizedView(false);
+                fetchShipments();
+              } else {
+                setPrioritizing(true);
+                try {
+                  const res = await aiService.getPrioritization();
+                  if (res && res.prioritizedShipments) {
+                    const idsInOrder = res.prioritizedShipments.map((p) => p.shipmentId);
+                    const sorted = [...shipments].sort((a, b) => {
+                      const idxA = idsInOrder.indexOf(a.id);
+                      const idxB = idsInOrder.indexOf(b.id);
+                      return (idxA !== -1 ? idxA : 999) - (idxB !== -1 ? idxB : 999);
+                    });
+                    setShipments(sorted);
+                    setIsPrioritizedView(true);
+                    success("Smart Priority Applied", "Shipments ranked by AI urgency score.");
+                  }
+                } catch (e) {
+                  error("Prioritization failed", "Could not rank shipments");
+                } finally {
+                  setPrioritizing(false);
+                }
+              }
+            }}
+            disabled={prioritizing}
+            className={`inline-flex items-center px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition-all ${
+              isPrioritizedView
+                ? "bg-blue-50 border-blue-300 text-blue-700 shadow-sm"
+                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+            }`}
+          ><Sparkles className="w-3.5 h-3.5 mr-1.5 text-blue-600" />{isPrioritizedView ? "Smart Ranked" : "Smart Prioritize"}</button><button
     onClick={() => navigate("/shipments/new")}
-    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
+    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all"
   ><Plus className="w-4 h-4 mr-1.5" />
           Create Shipment
-        </button></div>{
+        </button></div></div>{
     /* Filter and Search Bar */
   }<div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
     value={search}
@@ -201,5 +265,10 @@ export const ShipmentListPage = () => {
     confirmText="Delete"
     variant="danger"
     isLoading={isDeleting}
+  /><RecoveryCopilotModal
+    isOpen={Boolean(recoveryTargetId)}
+    onClose={() => setRecoveryTargetId(null)}
+    shipmentId={recoveryTargetId}
+    onActionApplied={fetchShipments}
   /></div>;
 };

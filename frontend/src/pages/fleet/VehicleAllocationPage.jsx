@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Cpu,
@@ -8,10 +8,14 @@ import {
   ArrowRight
 } from "lucide-react";
 import { vehicleService } from "../../services/vehicleService";
+import { aiService } from "../../services/aiService";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { Breadcrumb } from "../../components/Breadcrumb";
 import { useToast } from "../../components/Toast";
+import { ConflictDetectorBanner } from "../../components/ai/ConflictDetectorBanner";
+import { AiBadge } from "../../components/ai/AiBadge";
+
 export const VehicleAllocationPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -26,6 +30,37 @@ export const VehicleAllocationPage = () => {
   const [selectedRec, setSelectedRec] = useState(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [allocatedCapacity, setAllocatedCapacity] = useState(null);
+  const [conflictData, setConflictData] = useState(null);
+  const [isCheckingConflict, setIsCheckingConflict] = useState(false);
+
+  // Validate conflict when candidate selected or parameters change
+  useEffect(() => {
+    if (!selectedRec) {
+      setConflictData(null);
+      return;
+    }
+
+    let isMounted = true;
+    const runConflictCheck = async () => {
+      setIsCheckingConflict(true);
+      try {
+        const result = await aiService.checkAssignmentConflicts({
+          vehicleId: selectedRec.vehicle.id,
+          weightKg: Number(weightKg),
+          volumeM3: Number(volumeM3),
+          startTime: new Date().toISOString()
+        });
+        if (isMounted) setConflictData(result);
+      } catch (err) {
+        console.error("Conflict check failed:", err);
+      } finally {
+        if (isMounted) setIsCheckingConflict(false);
+      }
+    };
+
+    runConflictCheck();
+    return () => { isMounted = false; };
+  }, [selectedRec, weightKg, volumeM3]);
   const handleSearch = async (e) => {
     e.preventDefault();
     setIsSearching(true);
@@ -172,15 +207,65 @@ export const VehicleAllocationPage = () => {
       className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed"
     ><span>Allocate</span><ArrowRight className="w-3.5 h-3.5 ml-1" /></button></td></tr>;
   })}</tbody></table></div></div>}{
-    /* Confirmation Modal */
-  }<ConfirmModal
-    isOpen={!!selectedRec}
-    onClose={() => setSelectedRec(null)}
-    onConfirm={handleConfirmAllocation}
-    title="Confirm Vehicle Allocation"
-    message={selectedRec ? `Are you sure you want to assign this consignment (${weightKg} kg, ${volumeM3} m\xB3) to vehicle ${selectedRec.vehicle.registrationNumber} (${selectedRec.vehicle.model})? Current load will increase to ${selectedRec.weightUtilizationPct}% weight capacity.` : ""}
-    confirmText="Confirm & Allocate"
-    variant="primary"
-    isLoading={isConfirming}
-  /></div>;
+    /* AI Conflict Detection & Confirmation Modal */
+  }{selectedRec && conflictData && (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <h3 className="text-base font-bold text-slate-900">Confirm Vehicle Allocation</h3>
+            <AiBadge metadata={conflictData?.metadata} />
+          </div>
+          <button
+            onClick={() => setSelectedRec(null)}
+            className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* AI Conflict Detector Banner */}
+        <ConflictDetectorBanner conflictResponse={conflictData} />
+
+        <p className="text-xs text-slate-600">
+          Are you sure you want to assign this consignment ({weightKg} kg, {volumeM3} m&sup3;) to vehicle{" "}
+          <strong className="text-slate-900">{selectedRec.vehicle.registrationNumber}</strong> ({selectedRec.vehicle.model})?
+          Current load will increase to {selectedRec.weightUtilizationPct}% weight capacity.
+        </p>
+
+        <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setSelectedRec(null)}
+            className="px-4 py-2 border border-slate-200 text-slate-600 font-semibold text-xs rounded-xl hover:bg-slate-50 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={isConfirming || conflictData?.blocking}
+            onClick={handleConfirmAllocation}
+            className={`px-4 py-2 text-white font-semibold text-xs rounded-xl transition ${
+              conflictData?.blocking
+                ? "bg-slate-400 cursor-not-allowed"
+                : "bg-indigo-600 hover:bg-indigo-700 shadow-sm"
+            }`}
+          >
+            {isConfirming ? "Allocating..." : conflictData?.blocking ? "Blocked by Capacity Policy" : "Confirm & Allocate"}
+          </button>
+        </div>
+      </div>
+    </div>
+  )}{!conflictData && selectedRec && (
+    <ConfirmModal
+      isOpen={!!selectedRec}
+      onClose={() => setSelectedRec(null)}
+      onConfirm={handleConfirmAllocation}
+      title="Confirm Vehicle Allocation"
+      message={selectedRec ? `Are you sure you want to assign this consignment (${weightKg} kg, ${volumeM3} m\xB3) to vehicle ${selectedRec.vehicle.registrationNumber} (${selectedRec.vehicle.model})? Current load will increase to ${selectedRec.weightUtilizationPct}% weight capacity.` : ""}
+      confirmText="Confirm & Allocate"
+      variant="primary"
+      isLoading={isConfirming}
+    />
+  )}</div>;
 };

@@ -42,7 +42,7 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ### Backend
 | Technology | Version | Purpose |
 |-----------|---------|---------|
-| Java | 21 (LTS) | Runtime and compiler target (JDK 21+) |
+| Java | 25 (LTS) | Runtime and compiler target (JDK 25+) |
 | Spring Boot | 3.5.16 | Application framework |
 | Spring Security | 6 | Authentication & authorization |
 | JJWT | 0.12.3 | JWT token generation/validation |
@@ -139,7 +139,7 @@ Delivery Route and Vehicle Capacity Management/
 
 ## Prerequisites
 
-- **JDK 21+** – [Download](https://www.oracle.com/java/technologies/downloads/) (JDK 21 LTS or newer)
+- **JDK 25+** – [Download](https://www.oracle.com/java/technologies/downloads/) (JDK 25 LTS or newer)
 - **Maven 3.9+** – [Download](https://maven.apache.org/download.cgi)
 - **Node.js 20.19+** – [Download](https://nodejs.org/) (npm is included; needed by the frontend test environment)
 - **npm 9+** – Included with Node.js
@@ -497,7 +497,7 @@ Shipment status changes are validated on the backend. The current transitions ar
 |---------|-------|
 | Frontend cannot reach the API or reports CORS errors | Confirm the backend is listening on `8080`, the API base URL is correct, and the browser origin matches `CorsConfig` (`http://localhost:5173` by default). |
 | Login returns `401` or a protected page redirects to login | Verify user account credentials and that the account is active; if using a bootstrap account, ensure `FLEETOPS_BOOTSTRAP_ADMIN_*` was set on initial startup. |
-| Maven reports Java version or class-file errors | Verify `java --version` and `mvn --version` use JDK 21 or newer; run `mvn clean` before recompiling. |
+| Maven reports Java version or class-file errors | Verify `java --version` and `mvn --version` use JDK 25 or newer; run `mvn clean` before recompiling. |
 | Map tiles do not appear | Check network access to OpenStreetMap tile servers. |
 | Browser route navigation does not work | Use the Vite dev server or `npm run preview`; opening `index.html` directly does not provide SPA routing. |
 

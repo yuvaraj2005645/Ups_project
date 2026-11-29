@@ -14,7 +14,9 @@ import {
   Calendar,
   ChevronRight,
   Wrench,
-  UserCheck
+  UserCheck,
+  Sparkles,
+  MessageSquare
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -37,6 +39,12 @@ import { driverService } from "../../services/driverService";
 import { StatCard } from "../../components/StatCard";
 import { StatusBadge } from "../../components/StatusBadge";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { ReportSummaryCard } from "../../components/ai/ReportSummaryCard";
+import { DispatcherWorkloadSummaryCard } from "../../components/ai/DispatcherWorkloadSummaryCard";
+import { DemandForecastCard } from "../../components/ai/DemandForecastCard";
+import { FleetUtilizationInsightsCard } from "../../components/ai/FleetUtilizationInsightsCard";
+import { AnomalyDetectionCard } from "../../components/ai/AnomalyDetectionCard";
+import { OperationsAssistantModal } from "../../components/ai/OperationsAssistantModal";
 const PIE_COLORS = ["#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#64748B"];
 export const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -45,6 +53,7 @@ export const AdminDashboard = () => {
   const [overview, setOverview] = useState(null);
   const [maintenanceVehicles, setMaintenanceVehicles] = useState([]);
   const [availableDriversList, setAvailableDriversList] = useState([]);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
@@ -131,13 +140,20 @@ export const AdminDashboard = () => {
     /* Header and Filter Controls */
   }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-2xl font-bold text-slate-900 tracking-tight">Operations Overview</h2><p className="text-sm text-slate-500 mt-0.5">
             Real-time fleet tracking, shipment progression, and route telemetry.
-          </p></div>{
+          </p></div><div className="flex items-center gap-2.5 self-start sm:self-auto"><button
+            onClick={() => setAssistantOpen(true)}
+            className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-1.5"
+          ><Sparkles className="w-3.5 h-3.5" /><span>Ask AI Assistant</span></button>{
     /* Date Filter Tabs */
-  }<div className="inline-flex bg-slate-200/70 p-1 rounded-xl text-xs font-semibold self-start sm:self-auto">{["today", "week", "month", "custom"].map((tab) => <button
+  }<div className="inline-flex bg-slate-200/70 p-1 rounded-xl text-xs font-semibold">{["today", "week", "month", "custom"].map((tab) => <button
     key={tab}
     onClick={() => setDateRange(tab)}
     className={`px-3.5 py-1.5 rounded-lg capitalize transition-all ${dateRange === tab ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
-  >{tab === "today" ? "Today" : tab === "week" ? "This Week" : tab === "month" ? "This Month" : "Custom"}</button>)}</div></div>{
+  >{tab === "today" ? "Today" : tab === "week" ? "This Week" : tab === "month" ? "This Month" : "Custom"}</button>)}</div></div></div>{
+    /* AI Executive Report Summary */
+  }<ReportSummaryCard dateRange={dateRange} />{
+    /* Dispatcher Workload Assistant Radar */
+  }<DispatcherWorkloadSummaryCard />{
     /* 10 Stat Cards Grid */
   }<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4"><StatCard
     title="Total Shipments"
@@ -285,5 +301,9 @@ export const AdminDashboard = () => {
     key={d.id}
     onClick={() => navigate(`/drivers/${d.id}`)}
     className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 cursor-pointer hover:bg-emerald-100/50 transition-colors"
-  ><div className="flex justify-between items-center text-xs font-semibold text-emerald-900"><span>{d.name}</span><span className="text-[10px] text-emerald-700 font-bold">★ {d.performanceRating || 4.8}</span></div><p className="text-[11px] text-emerald-700 mt-1">{d.phone} &bull; {d.city}</p></div>) : <p className="text-xs text-slate-400 italic">All drivers are currently dispatched.</p>}</div></div></div></div>;
+  ><div className="flex justify-between items-center text-xs font-semibold text-emerald-900"><span>{d.name}</span><span className="text-[10px] text-emerald-700 font-bold">★ {d.performanceRating || 4.8}</span></div><p className="text-[11px] text-emerald-700 mt-1">{d.phone} &bull; {d.city}</p></div>) : <p className="text-xs text-slate-400 italic">All drivers are currently dispatched.</p>}</div></div></div>{
+    /* AI Fleet Intelligence & Forecasting Grid */
+  }<div className="grid grid-cols-1 lg:grid-cols-2 gap-6"><DemandForecastCard /><FleetUtilizationInsightsCard /></div>{
+    /* Operational Discrepancy & Anomaly Radar */
+  }<AnomalyDetectionCard /><OperationsAssistantModal isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} /></div>;
 };

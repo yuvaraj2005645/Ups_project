@@ -48,6 +48,11 @@ public class ShipmentService {
         ALLOWED_TRANSITIONS.put(ShipmentStatus.RETURNED, EnumSet.noneOf(ShipmentStatus.class));
     }
 
+    public Set<ShipmentStatus> getAllowedTransitions(ShipmentStatus currentStatus) {
+        if (currentStatus == null) return Collections.emptySet();
+        return ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Collections.emptySet());
+    }
+
     public List<Shipment> getAll(ShipmentStatus status, String driverId, String vehicleId, String customerId, ShipmentPriority priority) {
         return repository.findAll().stream()
                 .filter(s -> status == null || s.getStatus() == status)
