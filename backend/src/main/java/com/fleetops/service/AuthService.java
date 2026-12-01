@@ -10,6 +10,7 @@ import com.fleetops.repository.UserRepository;
 import com.fleetops.security.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,9 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final UserService userService;
     private final EmailService emailService;
+
+    @Value("${fleetops.auth.otp-expiry-minutes:5}")
+    private int otpExpiryMinutes = 5;
 
     public LoginResponse login(LoginRequest request) {
         User user = userRepository.findByEmailIgnoreCase(request.getEmail())
@@ -127,7 +131,9 @@ public class AuthService {
             }
         }
 
-        return userService.toDTO(savedUser);
+        UserDTO savedDto = userService.toDTO(savedUser);
+        RegistrationEmailHelper.dispatchAfterCommit(savedDto, emailService::sendWelcomeEmailAsync);
+        return savedDto;
     }
 
     public String forgotPassword(String email) {
@@ -171,12 +177,13 @@ public class AuthService {
         emailService.sendOtpEmail(user.getEmail(), rawOtp);
 
         // Save hashed OTP in dedicated verification table
+        int validMinutes = otpExpiryMinutes > 0 ? otpExpiryMinutes : 5;
         PasswordResetVerification verification = PasswordResetVerification.builder()
                 .id("PRV-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase())
                 .userId(user.getId())
                 .email(user.getEmail())
                 .otpHash(passwordEncoder.encode(rawOtp))
-                .expiresAt(LocalDateTime.now().plusMinutes(5))
+                .expiresAt(LocalDateTime.now().plusMinutes(validMinutes))
                 .failedAttempts(0)
                 .verified(false)
                 .used(false)

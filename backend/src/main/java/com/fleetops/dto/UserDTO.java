@@ -1,5 +1,6 @@
 package com.fleetops.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fleetops.model.Role;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -22,4 +23,13 @@ public class UserDTO {
     private boolean active;
     private LocalDateTime createdAt;
     private LocalDateTime lastLogin;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean confirmationEmailSent;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String confirmationEmailStatus;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String confirmationEmailMessage;
 }

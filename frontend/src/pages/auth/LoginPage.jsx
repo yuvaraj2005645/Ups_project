@@ -492,7 +492,7 @@ export const LoginPage = () => {
 
     setIsLoading(true);
     try {
-      await authService.register({
+      const res = await authService.register({
         name: fullName.trim(),
         email: email.trim(),
         password,
@@ -500,8 +500,11 @@ export const LoginPage = () => {
         role: activeRole,
       });
 
-      success("Account Created!", "Registration successful. Please sign in with your credentials.");
-      setSuccessMsg("Registration successful! Please sign in with your new credentials.");
+      const serverMsg =
+        res?.message ||
+        "Your account has been created successfully. Please sign in with your credentials.";
+      success("Account Created!", serverMsg);
+      setSuccessMsg(serverMsg);
       setIsRegisterMode(false);
       setPassword("");
       setConfirmPassword("");

@@ -9,6 +9,7 @@ import com.fleetops.model.Role;
 import com.fleetops.model.User;
 import com.fleetops.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,9 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private EmailService emailService;
 
     public List<UserDTO> getAll() {
         return userRepository.findAll().stream()
@@ -61,7 +65,11 @@ public class UserService {
         User saved = userRepository.save(user);
         auditLogService.recordCurrent("USER_CREATED", "USER", saved.getId(),
                 "User account created for " + saved.getEmail() + " with role " + saved.getRole());
-        return toDTO(saved);
+        UserDTO savedDto = toDTO(saved);
+        if (emailService != null) {
+            RegistrationEmailHelper.dispatchAfterCommit(savedDto, emailService::sendWelcomeEmailAsync);
+        }
+        return savedDto;
     }
 
     public UserDTO update(String id, UpdateUserRequest request) {

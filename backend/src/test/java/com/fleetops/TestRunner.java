@@ -13,6 +13,8 @@ public class TestRunner {
     private static final List<Class<?>> TEST_CLASSES = List.of(
             com.fleetops.security.JwtUtilTest.class,
             com.fleetops.service.AuthServiceTest.class,
+            com.fleetops.service.EmailServiceTest.class,
+            com.fleetops.service.EmailTemplateServiceTest.class,
             com.fleetops.service.VehicleServiceTest.class,
             com.fleetops.service.RouteServiceTest.class,
             com.fleetops.service.DeliveryServiceTest.class

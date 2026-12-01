@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -89,6 +90,7 @@ public class AuthServiceTest {
         assertEquals("mocked.jwt.token.here", response.getToken());
         assertEquals("Alex Smith", response.getUser().getName());
         verify(userRepository).save(activeUser);
+        verify(emailService, never()).sendWelcomeEmailAsync(any());
     }
 
     @Test
@@ -140,6 +142,7 @@ public class AuthServiceTest {
         BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> authService.register(req));
         assertEquals("Admin registration is not permitted.", ex.getMessage());
         verify(userRepository, never()).save(any());
+        verify(emailService, never()).sendWelcomeEmailAsync(any());
     }
 
     @Test
@@ -158,10 +161,11 @@ public class AuthServiceTest {
         BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> authService.register(req));
         assertEquals("An account with this email already exists. Please sign in or reset your password.", ex.getMessage());
         verify(userRepository, never()).save(any());
+        verify(emailService, never()).sendWelcomeEmailAsync(any());
     }
 
     @Test
-    @DisplayName("Registration: Dispatcher registration succeeds with BCrypt hashing")
+    @DisplayName("Registration: Dispatcher registration succeeds with BCrypt hashing and triggers welcome email")
     void registerDispatcherSuccess() {
         RegisterRequest req = RegisterRequest.builder()
                 .name("New Dispatcher")
@@ -176,18 +180,78 @@ public class AuthServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserDTO mockDto = UserDTO.builder()
+                .id("USR-NEW1")
                 .name("New Dispatcher")
                 .email("dispatcher.new@fleetops.com")
                 .role(Role.DISPATCHER)
+                .active(true)
                 .build();
         when(userService.toDTO(any(User.class))).thenReturn(mockDto);
+        when(emailService.sendWelcomeEmailAsync(any(UserDTO.class)))
+                .thenReturn(CompletableFuture.completedFuture(EmailDispatchResult.sent()));
 
         UserDTO result = authService.register(req);
 
         assertNotNull(result);
         assertEquals("New Dispatcher", result.getName());
         assertEquals(Role.DISPATCHER, result.getRole());
+        assertEquals(Boolean.TRUE, result.getConfirmationEmailSent());
+        assertEquals("SENT", result.getConfirmationEmailStatus());
         verify(userRepository).save(any(User.class));
+        verify(emailService).sendWelcomeEmailAsync(any(UserDTO.class));
+    }
+
+    @Test
+    @DisplayName("Registration: When email provider is unavailable, account creation still succeeds and marks email unavailable")
+    void registerSucceedsWhenEmailProviderUnavailable() {
+        RegisterRequest req = RegisterRequest.builder()
+                .name("New Driver")
+                .email("driver.new@fleetops.com")
+                .password("SecurePass@123")
+                .confirmPassword("SecurePass@123")
+                .role(Role.DRIVER)
+                .build();
+
+        when(userRepository.findByEmailIgnoreCase("driver.new@fleetops.com")).thenReturn(Optional.empty());
+        when(driverRepository.findByEmailIgnoreCase("driver.new@fleetops.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("SecurePass@123")).thenReturn("$2a$10$hashedpassword");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserDTO mockDto = UserDTO.builder()
+                .id("USR-DRV1")
+                .name("New Driver")
+                .email("driver.new@fleetops.com")
+                .role(Role.DRIVER)
+                .active(true)
+                .build();
+        when(userService.toDTO(any(User.class))).thenReturn(mockDto);
+        when(emailService.sendWelcomeEmailAsync(any(UserDTO.class)))
+                .thenReturn(CompletableFuture.completedFuture(EmailDispatchResult.unavailable()));
+
+        UserDTO result = authService.register(req);
+
+        assertNotNull(result);
+        assertEquals(Role.DRIVER, result.getRole());
+        assertEquals(Boolean.FALSE, result.getConfirmationEmailSent());
+        assertEquals("UNAVAILABLE", result.getConfirmationEmailStatus());
+        verify(userRepository).save(any(User.class));
+        verify(driverRepository).save(any(Driver.class));
+    }
+
+    @Test
+    @DisplayName("Registration: Invalid password mismatch never sends welcome email")
+    void registerInvalidPasswordNeverSendsEmail() {
+        RegisterRequest req = RegisterRequest.builder()
+                .name("Invalid User")
+                .email("invalid@fleetops.com")
+                .password("SecurePass@123")
+                .confirmPassword("DifferentPass@123")
+                .role(Role.DRIVER)
+                .build();
+
+        assertThrows(BusinessRuleException.class, () -> authService.register(req));
+        verify(userRepository, never()).save(any());
+        verify(emailService, never()).sendWelcomeEmailAsync(any());
     }
 
     @Test

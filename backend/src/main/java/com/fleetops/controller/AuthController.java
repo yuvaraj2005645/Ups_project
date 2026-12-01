@@ -25,7 +25,20 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserDTO>> register(@Valid @RequestBody RegisterRequest request) {
         UserDTO response = authService.register(request);
-        return ResponseEntity.ok(ApiResponse.ok("Registration successful. Please sign in with your new credentials.", response));
+        String message = buildRegistrationResponseMessage(response);
+        return ResponseEntity.ok(ApiResponse.ok(message, response));
+    }
+
+    private String buildRegistrationResponseMessage(UserDTO response) {
+        if (response == null || response.getConfirmationEmailStatus() == null) {
+            return "Your account has been created successfully. Please sign in with your new credentials.";
+        }
+        return switch (response.getConfirmationEmailStatus()) {
+            case "SENT" -> "Your account has been created successfully. A confirmation email has been sent to your registered email address.";
+            case "QUEUED" -> "Your account has been created successfully. A confirmation email has been queued for delivery to your registered email address.";
+            case "UNAVAILABLE", "FAILED" -> "Your account has been created successfully, though the confirmation email could not be sent right now. Please sign in with your credentials.";
+            default -> "Your account has been created successfully. Please sign in with your new credentials.";
+        };
     }
 
     @PostMapping("/forgot-password")
