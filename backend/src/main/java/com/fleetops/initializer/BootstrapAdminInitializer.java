@@ -2,6 +2,7 @@ package com.fleetops.initializer;
 
 import com.fleetops.model.Role;
 import com.fleetops.model.User;
+import com.fleetops.model.UserApprovalStatus;
 import com.fleetops.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +12,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -23,50 +25,29 @@ public class BootstrapAdminInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        String adminEmail = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_EMAIL", "admin@fleetops.com");
-        String adminPass = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_PASSWORD", "admin@123456");
-        String adminName = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_NAME", "FleetOps Administrator");
+        String adminEmail = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_EMAIL", "").trim().toLowerCase();
+        String adminPass = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_PASSWORD", "");
+        String adminName = environment.getProperty("FLEETOPS_BOOTSTRAP_ADMIN_NAME", "FleetOps Administrator").trim();
 
-        // 1. Ensure Admin user exists
-        if (userRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
-            userRepository.save(User.builder()
-                    .id("USR-001")
-                    .name(adminName)
-                    .email(adminEmail.trim().toLowerCase())
-                    .password(passwordEncoder.encode(adminPass))
-                    .role(Role.ADMIN)
-                    .active(true)
-                    .createdAt(LocalDateTime.now())
-                    .build());
-            log.info("Initialized default administrator: {}", adminEmail);
-        }
-
-        // 2. Ensure Dispatcher user exists
-        if (userRepository.findByEmailIgnoreCase("dispatcher@fleetops.com").isEmpty()) {
-            userRepository.save(User.builder()
-                    .id("USR-002")
-                    .name("Priya Nair")
-                    .email("dispatcher@fleetops.com")
-                    .password(passwordEncoder.encode("Dispatch@123"))
-                    .role(Role.DISPATCHER)
-                    .active(true)
-                    .createdAt(LocalDateTime.now())
-                    .build());
-            log.info("Initialized default dispatcher: dispatcher@fleetops.com");
-        }
-
-        // 3. Ensure Driver user exists
-        if (userRepository.findByEmailIgnoreCase("driver@fleetops.com").isEmpty()) {
-            userRepository.save(User.builder()
-                    .id("USR-003")
-                    .name("Ravi Kumar")
-                    .email("driver@fleetops.com")
-                    .password(passwordEncoder.encode("Driver@123"))
-                    .role(Role.DRIVER)
-                    .active(true)
-                    .createdAt(LocalDateTime.now())
-                    .build());
-            log.info("Initialized default driver: driver@fleetops.com");
+        if (!adminEmail.isEmpty() && !adminPass.isBlank()) {
+            if (adminPass.length() < 8) {
+                log.warn("Skipping initial administrator bootstrap: FLEETOPS_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters.");
+            } else if (userRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
+                userRepository.save(User.builder()
+                        .id("USR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                        .name(adminName.isEmpty() ? "FleetOps Administrator" : adminName)
+                        .email(adminEmail)
+                        .password(passwordEncoder.encode(adminPass))
+                        .role(Role.ADMIN)
+                        .approvalStatus(UserApprovalStatus.APPROVED)
+                        .active(true)
+                        .tokenVersion(0L)
+                        .createdAt(LocalDateTime.now())
+                        .build());
+                log.info("Initialized environment-configured administrator account: {}", adminEmail);
+            }
+        } else {
+            log.debug("Initial administrator bootstrap skipped (FLEETOPS_BOOTSTRAP_ADMIN_EMAIL / PASSWORD not set).");
         }
     }
 }

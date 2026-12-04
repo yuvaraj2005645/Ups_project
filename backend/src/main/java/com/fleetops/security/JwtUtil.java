@@ -75,14 +75,34 @@ public class JwtUtil {
     }
 
     public String generateToken(User user) {
-        return Jwts.builder()
+        return generateToken(user, null);
+    }
+
+    public String generateToken(User user, String sessionId) {
+        var builder = Jwts.builder()
                 .subject(user.getEmail())
                 .claim("userId", user.getId())
                 .claim("role", user.getRole() != null ? user.getRole().name() : "")
+                .claim("tokenVersion", user.getTokenVersion())
                 .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(getSigningKey())
-                .compact();
+                .expiration(new Date(System.currentTimeMillis() + expiration));
+        if (sessionId != null && !sessionId.isBlank()) {
+            builder.claim("sessionId", sessionId);
+        }
+        return builder.signWith(getSigningKey()).compact();
+    }
+
+    public String extractSessionId(String token) {
+        return extractClaim(token, claims -> claims.get("sessionId", String.class));
+    }
+
+    public long getExpirationMs() {
+        return expiration;
+    }
+
+    public Long extractTokenVersion(String token) {
+        Object raw = extractClaim(token, claims -> claims.get("tokenVersion"));
+        return raw instanceof Number num ? num.longValue() : null;
     }
 
     public boolean validateToken(String token) {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -10,12 +10,12 @@ import { warehouseService } from "../../services/warehouseService";
 import { useToast } from "../../components/Toast";
 import { Breadcrumb } from "../../components/Breadcrumb";
 const shipmentSchema = z.object({
-  customerId: z.string().min(1, "Please select or enter a customer"),
+  customerId: z.string().optional(),
   customerName: z.string().min(1, "Customer name is required"),
   packageDescription: z.string().min(2, "Description must be at least 2 characters"),
-  weightKg: z.number().min(0.1, "Weight must be greater than 0"),
-  volumeM3: z.number().min(0.01, "Volume must be greater than 0"),
-  quantity: z.number().int().min(1, "Quantity must be at least 1"),
+  weightKg: z.number({ invalid_type_error: "Weight is required" }).min(0.1, "Weight must be greater than 0"),
+  volumeM3: z.number({ invalid_type_error: "Volume is required" }).min(0.01, "Volume must be greater than 0"),
+  quantity: z.number({ invalid_type_error: "Quantity is required" }).int().min(1, "Quantity must be at least 1"),
   pickupAddress: z.string().min(3, "Pickup address is required"),
   pickupLat: z.number(),
   pickupLng: z.number(),
@@ -29,6 +29,8 @@ const shipmentSchema = z.object({
 });
 export const CreateShipmentPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialCustomerId = searchParams.get("customerId") || "";
   const { success, error } = useToast();
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -42,7 +44,7 @@ export const CreateShipmentPage = () => {
   } = useForm({
     resolver: zodResolver(shipmentSchema),
     defaultValues: {
-      customerId: "",
+      customerId: initialCustomerId,
       customerName: "",
       packageDescription: "",
       weightKg: 10,
@@ -60,6 +62,7 @@ export const CreateShipmentPage = () => {
       notes: ""
     }
   });
+  const selectedCustomerId = watch("customerId") || "";
   useEffect(() => {
     const loadPrerequisites = async () => {
       try {
@@ -67,14 +70,23 @@ export const CreateShipmentPage = () => {
           customerService.getAll().catch(() => []),
           warehouseService.getAll().catch(() => [])
         ]);
-        setCustomers(cList || []);
+        const validCustomers = cList || [];
+        setCustomers(validCustomers);
         setWarehouses(wList || []);
+        if (initialCustomerId) {
+          const preselected = validCustomers.find((c) => c.id === initialCustomerId);
+          if (preselected) {
+            setValue("customerId", preselected.id);
+            setValue("customerName", preselected.name);
+            setValue("deliveryAddress", `${preselected.address}, ${preselected.city}, ${preselected.state}`);
+          }
+        }
       } catch (err) {
         console.error("Error fetching prerequisites:", err);
       }
     };
     loadPrerequisites();
-  }, []);
+  }, [initialCustomerId, setValue]);
   const handleCustomerChange = (e) => {
     const selectedId = e.target.value;
     const selected = customers.find((c) => c.id === selectedId);
@@ -118,10 +130,11 @@ export const CreateShipmentPage = () => {
   }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100"><User className="w-4 h-4 text-primary" /><span>1. Customer Details</span></div><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Select Registered Customer
               </label><select
+    value={selectedCustomerId}
     onChange={handleCustomerChange}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
   ><option value="">-- Choose Existing Customer (Optional) --</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.city})
-                  </option>)}</select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  </option>)}</select>{errors.customerId && <p className="text-xs text-rose-500 mt-1">{errors.customerId.message}</p>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Customer Name <span className="text-rose-500">*</span></label><input
     type="text"
     {...register("customerName")}
@@ -147,7 +160,14 @@ export const CreateShipmentPage = () => {
     step="0.01"
     {...register("volumeM3", { valueAsNumber: true })}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  />{errors.volumeM3 && <p className="text-xs text-rose-500 mt-1">{errors.volumeM3.message}</p>}</div></div></div>{
+  />{errors.volumeM3 && <p className="text-xs text-rose-500 mt-1">{errors.volumeM3.message}</p>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Quantity (Units) <span className="text-rose-500">*</span></label><input
+    type="number"
+    min="1"
+    step="1"
+    {...register("quantity", { valueAsNumber: true })}
+    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
+  />{errors.quantity && <p className="text-xs text-rose-500 mt-1">{errors.quantity.message}</p>}</div></div></div>{
     /* Section 3: Addresses & Coordinates */
   }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100"><MapPin className="w-4 h-4 text-primary" /><span>3. Origin & Destination Addresses</span></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6">{
     /* Pickup */

@@ -127,7 +127,7 @@ export const DeliveryDetailPage = () => {
             Report Exception & Reassign
           </button></div></div>{
     /* Exception Notice if Delivery has failure/exception */
-  }{(delivery.failureReason || delivery.status === "FAILED" || delivery.status === "FAILED_DELIVERY") && <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start space-x-3 text-xs text-rose-900"><AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" /><div><p className="font-bold text-sm">Delivery Exception Recorded</p><p className="mt-0.5 text-rose-800"><strong className="font-semibold">Reason:</strong> {delivery.failureReason || "Delivery attempt failed"}</p>{delivery.remarks && <p className="mt-0.5 text-rose-700 italic">"{delivery.remarks}"</p>}<div className="mt-2.5"><button
+  }{(delivery.failureReason || delivery.status === "FAILED" || delivery.status === "RETURNED") && <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start space-x-3 text-xs text-rose-900"><AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" /><div><p className="font-bold text-sm">Delivery Exception Recorded</p><p className="mt-0.5 text-rose-800"><strong className="font-semibold">Reason:</strong> {delivery.failureReason || "Delivery attempt failed"}</p>{delivery.remarks && <p className="mt-0.5 text-rose-700 italic">"{delivery.remarks}"</p>}<div className="mt-2.5"><button
     onClick={() => {
       if (shipment?.id) navigate(`/shipments/${shipment.id}`);
     }}
@@ -140,13 +140,19 @@ export const DeliveryDetailPage = () => {
     /* Main Delivery Destination */
   }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><MapPin className="w-4 h-4 text-primary" /><span>Destination Coordinates & Timing</span></h3><div className="p-4 rounded-xl bg-slate-50 border border-slate-100 space-y-2"><p className="text-xs font-bold text-slate-800">{delivery.destinationAddress}</p><p className="text-xs text-slate-500">{delivery.destinationCity}</p><div className="flex items-center space-x-4 pt-2 text-xs text-slate-600"><span><strong className="text-slate-700">Scheduled:</strong> {delivery.scheduledDate}</span>{delivery.deliveryDate && <span><strong className="text-slate-700">Delivered:</strong>{" "}{new Date(delivery.deliveryDate).toLocaleString()}</span>}</div></div></div>{
     /* Proof of Delivery (POD) Panel */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><FileCheck className="w-4 h-4 text-emerald-600" /><span>Electronic Proof of Delivery (e-POD)</span></h3>{delivery.proofOfDelivery?.signatureUrl || delivery.receiverName ? <div className="p-5 rounded-xl bg-emerald-50/50 border border-emerald-100 space-y-4"><div className="grid grid-cols-2 gap-4 text-xs"><div><span className="text-slate-500">Receiver Name:</span><p className="text-sm font-bold text-slate-900 mt-0.5">{delivery.receiverName}</p></div><div><span className="text-slate-500">Delivered Timestamp:</span><p className="text-xs font-semibold text-slate-800 mt-0.5">{delivery.deliveryDate ? new Date(delivery.deliveryDate).toLocaleString() : "Recorded on device"}</p></div></div>{delivery.proofOfDelivery?.signatureUrl && <div><span className="text-xs text-slate-500 block mb-1.5 font-medium">
+  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><FileCheck className="w-4 h-4 text-emerald-600" /><span>Electronic Proof of Delivery (e-POD)</span></h3>{delivery.signatureBase64 || delivery.proofPhotoBase64 || delivery.proofOfDelivery?.signatureUrl || delivery.receiverName ? <div className="p-5 rounded-xl bg-emerald-50/50 border border-emerald-100 space-y-4"><div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs"><div><span className="text-slate-500">Receiver Name:</span><p className="text-sm font-bold text-slate-900 mt-0.5">{delivery.receiverName || "—"}</p></div><div><span className="text-slate-500">Receiver Phone:</span><p className="text-xs font-semibold text-slate-800 mt-0.5">{delivery.receiverPhone || "—"}</p></div><div><span className="text-slate-500">Delivered Timestamp:</span><p className="text-xs font-semibold text-slate-800 mt-0.5">{delivery.deliveryDate ? new Date(delivery.deliveryDate).toLocaleString() : "Recorded on device"}</p></div></div><div className="flex flex-wrap gap-6">{(delivery.signatureBase64 || delivery.proofOfDelivery?.signatureUrl) && <div><span className="text-xs text-slate-500 block mb-1.5 font-medium">
                         Customer Signature Verification
                       </span><div className="p-3 bg-white rounded-xl border border-slate-200 inline-block shadow-sm"><img
-    src={delivery.proofOfDelivery.signatureUrl}
+    src={delivery.signatureBase64 || delivery.proofOfDelivery?.signatureUrl}
     alt="Customer Signature"
     className="max-h-24 object-contain"
-  /></div></div>}{delivery.remarks && <div className="pt-2 border-t border-emerald-100 text-xs"><span className="text-slate-500 font-medium">Delivery Notes / Remarks:</span><p className="text-slate-800 mt-0.5 italic">"{delivery.remarks}"</p></div>}</div> : <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+  /></div></div>}{delivery.proofPhotoBase64 && <div><span className="text-xs text-slate-500 block mb-1.5 font-medium">
+                        Delivery Photograph
+                      </span><div className="p-2 bg-white rounded-xl border border-slate-200 inline-block shadow-sm"><img
+    src={delivery.proofPhotoBase64}
+    alt="Delivery Proof"
+    className="max-h-28 rounded-lg object-contain"
+  /></div></div>}</div>{(delivery.gpsLat != null && delivery.gpsLng != null) && <div className="text-xs text-slate-600"><span className="font-semibold text-slate-700">GPS Verification:</span> {delivery.gpsLat}, {delivery.gpsLng}</div>}{delivery.customerRating != null && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3"><span className="font-bold">Customer Rating: {delivery.customerRating}/5 ★</span>{delivery.customerFeedback ? ` (${delivery.customerFeedback.replace(/_/g, " ")})` : ""}{delivery.customerFeedbackRemarks ? ` — "${delivery.customerFeedbackRemarks}"` : ""}</div>}{delivery.remarks && <div className="pt-2 border-t border-emerald-100 text-xs"><span className="text-slate-500 font-medium">Delivery Notes / Remarks:</span><p className="text-slate-800 mt-0.5 italic">"{delivery.remarks}"</p></div>}</div> : <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                 Proof of delivery not yet submitted. Awaiting driver app signature capture upon recipient arrival.
               </div>}</div>{
     /* Linked Shipment Details */
@@ -163,7 +169,7 @@ export const DeliveryDetailPage = () => {
     value={newStatus}
     onChange={(e) => setNewStatus(e.target.value)}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
-  ><option value="SCHEDULED">Scheduled</option><option value="OUT_FOR_DELIVERY">Out For Delivery</option><option value="DELIVERED">Delivered</option><option value="FAILED_DELIVERY">Failed Delivery</option><option value="CANCELLED">Cancelled</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">
+  ><option value="SCHEDULED">Scheduled</option><option value="IN_TRANSIT">In Transit</option><option value="OUT_FOR_DELIVERY">Out For Delivery</option><option value="DELIVERED">Delivered</option><option value="FAILED">Failed</option><option value="RETURNED">Returned</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">
                   Dispatch Notes
                 </label><textarea
     rows={2}

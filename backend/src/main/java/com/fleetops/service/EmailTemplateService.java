@@ -18,6 +18,10 @@ public class EmailTemplateService {
 
     public static final String OTP_SUBJECT = "Your FleetOps Security Verification Code";
     public static final String WELCOME_SUBJECT = "Welcome to FleetOps – Your Account Has Been Successfully Created!";
+    public static final String REGISTRATION_PENDING_SUBJECT = "FleetOps – Registration Successful | Awaiting Admin Approval";
+    public static final String ACCOUNT_APPROVED_SUBJECT = "FleetOps – Your Account Has Been Approved! You Can Now Log In";
+    public static final String ACCOUNT_REJECTED_SUBJECT = "FleetOps – Registration Review Update";
+    public static final String ADMIN_APPROVAL_REQUIRED_SUBJECT = "New User Registration – Approval Required";
 
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' hh:mm a", Locale.ENGLISH);
@@ -421,6 +425,414 @@ public class EmailTemplateService {
                 + "© " + currentYear + " FleetOps. All rights reserved.";
 
         return new RenderedEmail(WELCOME_SUBJECT, htmlBody, textBody);
+    }
+
+    /**
+     * EMAIL 1 – Registration Successful, Awaiting Admin Approval.
+     */
+    public RenderedEmail buildRegistrationPendingEmail(UserDTO user) {
+        String rawName = user != null && user.getName() != null && !user.getName().isBlank()
+                ? user.getName().trim() : "User";
+        String rawEmail = user != null && user.getEmail() != null ? user.getEmail().trim() : "";
+        Role role = user != null && user.getRole() != null ? user.getRole() : Role.DRIVER;
+        String roleLabel = role == Role.DISPATCHER ? "Dispatcher" : "Driver";
+        LocalDateTime created = user != null && user.getCreatedAt() != null ? user.getCreatedAt() : LocalDateTime.now();
+        String regDate = DATE_FORMATTER.format(created);
+        int currentYear = Year.now().getValue();
+
+        String safeName = escapeHtml(rawName);
+        String safeEmail = escapeHtml(rawEmail);
+        String safeRole = escapeHtml(roleLabel);
+        String safeDate = escapeHtml(regDate);
+        String preheader = "Registration successful for " + rawName + ". Your account is awaiting Admin approval.";
+
+        String content = String.format("""
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;">
+                  <tr>
+                    <td align="left">
+                      <span style="display:inline-block;background-color:#FFFBEB;border:1px solid #FDE68A;border-radius:999px;padding:6px 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#B45309;">
+                        &#9203; Pending Admin Approval
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+                <h1 style="margin:0 0 10px 0;font-size:24px;line-height:1.3;font-weight:800;color:#172554;">
+                  Welcome to FleetOps!
+                </h1>
+                <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#334155;">
+                  Dear %s,<br/><br/>
+                  Your registration has been successfully completed.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;">
+                  <tr>
+                    <td style="padding:18px 20px;font-size:13.5px;line-height:1.75;color:#1E293B;">
+                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;margin-bottom:8px;">
+                        Account Registration Summary
+                      </div>
+                      <div><strong>Name:</strong> %s</div>
+                      <div><strong>Registered Email:</strong> %s</div>
+                      <div><strong>Account Role:</strong> %s</div>
+                      <div><strong>Registration Date:</strong> %s</div>
+                      <div><strong>Registration Status:</strong> <span style="color:#B45309;font-weight:700;">Pending Admin Approval</span></div>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 12px 0;font-size:14px;line-height:1.65;color:#475569;">
+                  Your account is currently awaiting verification and approval from the FleetOps Administrator.
+                  You will receive another email notification once the Administrator reviews and approves your registration.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:22px;">
+                  <tr>
+                    <td style="background-color:#FFFBEB;border:1px solid #FDE68A;border-left:4px solid #F59E0B;border-radius:10px;padding:13px 16px;font-size:13px;line-height:1.55;color:#92400E;">
+                      <strong>Portal Login Notice:</strong> Please note that you cannot log in to the FleetOps portal until your account is approved.
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0;font-size:14px;line-height:1.65;color:#334155;">
+                  Thank you for registering with FleetOps.<br/><br/>
+                  Regards,<br/>
+                  <strong>FleetOps Administration Team</strong><br/>
+                  <span style="color:#64748B;font-size:12.5px;">Enterprise Logistics Management System</span>
+                </p>
+                """, safeName, safeName, safeEmail, safeRole, safeDate);
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Enterprise Logistics Management",
+                preheader,
+                content,
+                "FleetOps – Enterprise Logistics Management",
+                currentYear
+        );
+
+        String textBody = "Dear " + rawName + ",\n\n"
+                + "Welcome to FleetOps!\n"
+                + "Your registration has been successfully completed.\n\n"
+                + "Your account has been created with the following details:\n"
+                + "Name: " + rawName + "\n"
+                + "Registered Email: " + rawEmail + "\n"
+                + "Account Role: " + roleLabel + "\n"
+                + "Registration Status: Pending Admin Approval\n\n"
+                + "Your account is currently awaiting verification and approval from the FleetOps Administrator.\n"
+                + "You will receive another email notification once the Administrator reviews and approves your registration.\n"
+                + "Please note that you cannot log in to the FleetOps portal until your account is approved.\n\n"
+                + "Thank you for registering with FleetOps.\n\n"
+                + "Regards,\n"
+                + "FleetOps Administration Team\n"
+                + "Enterprise Logistics Management System";
+
+        return new RenderedEmail(REGISTRATION_PENDING_SUBJECT, htmlBody, textBody);
+    }
+
+    /**
+     * EMAIL 2 – Admin Approved Account (User can now log in).
+     */
+    public RenderedEmail buildAccountApprovedEmail(UserDTO user, String loginUrl) {
+        String rawName = user != null && user.getName() != null && !user.getName().isBlank()
+                ? user.getName().trim() : "User";
+        String rawEmail = user != null && user.getEmail() != null ? user.getEmail().trim() : "";
+        Role role = user != null && user.getRole() != null ? user.getRole() : Role.DRIVER;
+        String roleLabel = role == Role.DISPATCHER ? "Dispatcher" : "Driver";
+        String nextStepCopy = role == Role.DRIVER
+                ? "After logging in, please complete your Driver Profile and submit the required professional credentials if they are still pending."
+                : "You can now access the Dispatcher Portal and begin your authorized operational activities.";
+        String rawLoginUrl = loginUrl != null ? loginUrl.trim() : "";
+        boolean hasLoginUrl = !rawLoginUrl.isBlank();
+        int currentYear = Year.now().getValue();
+
+        String safeName = escapeHtml(rawName);
+        String safeEmail = escapeHtml(rawEmail);
+        String safeRole = escapeHtml(roleLabel);
+        String safeNextStep = escapeHtml(nextStepCopy);
+        String safeLoginUrl = escapeHtml(rawLoginUrl);
+        String preheader = "Congratulations " + rawName + "! Your FleetOps account has been approved.";
+
+        String buttonBlock = hasLoginUrl ? String.format("""
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin:22px 0;">
+                  <tr>
+                    <td align="center">
+                      <a href="%s" target="_blank" style="display:inline-block;background-color:#059669;border-radius:10px;color:#FFFFFF;font-size:14px;font-weight:700;padding:13px 28px;text-decoration:none;">
+                        Log In to FleetOps Portal &rarr;
+                      </a>
+                      <div style="margin-top:8px;font-size:12px;color:#64748B;">
+                        Portal link: <a href="%s" style="color:#2563EB;word-break:break-all;">%s</a>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+                """, safeLoginUrl, safeLoginUrl, safeLoginUrl) : "";
+
+        String content = String.format("""
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;">
+                  <tr>
+                    <td align="left">
+                      <span style="display:inline-block;background-color:#ECFDF5;border:1px solid #A7F3D0;border-radius:999px;padding:6px 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#059669;">
+                        &#10003; Account Approved
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+                <h1 style="margin:0 0 10px 0;font-size:24px;line-height:1.3;font-weight:800;color:#172554;">
+                  Congratulations! Your Account Is Active
+                </h1>
+                <p style="margin:0 0 18px 0;font-size:15px;line-height:1.65;color:#334155;">
+                  Dear %s,<br/><br/>
+                  Congratulations! Your FleetOps registration has been reviewed and approved by the Administrator.
+                  Your account is now active, and you can log in to the FleetOps portal.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;">
+                  <tr>
+                    <td style="padding:18px 20px;font-size:13.5px;line-height:1.75;color:#1E293B;">
+                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;margin-bottom:8px;">
+                        Account Details
+                      </div>
+                      <div><strong>Name:</strong> %s</div>
+                      <div><strong>Email:</strong> %s</div>
+                      <div><strong>Role:</strong> %s</div>
+                      <div><strong>Account Status:</strong> <span style="color:#059669;font-weight:700;">Approved</span></div>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 12px 0;font-size:14px;line-height:1.65;color:#475569;">
+                  You can now access FleetOps using your registered email address and password.
+                </p>
+                <p style="margin:0 0 18px 0;font-size:13.5px;line-height:1.6;color:#172554;background-color:#EFF6FF;border-left:4px solid #2563EB;border-radius:8px;padding:12px 16px;">
+                  %s
+                </p>
+                %s
+                <p style="margin:0;font-size:14px;line-height:1.65;color:#334155;">
+                  Thank you for joining FleetOps.<br/><br/>
+                  Regards,<br/>
+                  <strong>FleetOps Administration Team</strong><br/>
+                  <span style="color:#64748B;font-size:12.5px;">Enterprise Logistics Management System</span>
+                </p>
+                """, safeName, safeName, safeEmail, safeRole, safeNextStep, buttonBlock);
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Enterprise Logistics Management",
+                preheader,
+                content,
+                "FleetOps – Enterprise Logistics Management",
+                currentYear
+        );
+
+        String textBody = "Dear " + rawName + ",\n\n"
+                + "Congratulations!\n"
+                + "Your FleetOps registration has been reviewed and approved by the Administrator.\n"
+                + "Your account is now active, and you can log in to the FleetOps portal.\n\n"
+                + "Account Details:\n"
+                + "Name: " + rawName + "\n"
+                + "Email: " + rawEmail + "\n"
+                + "Role: " + roleLabel + "\n"
+                + "Account Status: Approved\n\n"
+                + "You can now access FleetOps using your registered email address and password.\n"
+                + nextStepCopy + "\n\n"
+                + (hasLoginUrl ? "Login URL: " + rawLoginUrl + "\n\n" : "")
+                + "Thank you for joining FleetOps.\n\n"
+                + "Regards,\n"
+                + "FleetOps Administration Team\n"
+                + "Enterprise Logistics Management System";
+
+        return new RenderedEmail(ACCOUNT_APPROVED_SUBJECT, htmlBody, textBody);
+    }
+
+    /**
+     * Registration Rejected Notification Email.
+     */
+    public RenderedEmail buildAccountRejectedEmail(UserDTO user, String reason) {
+        String rawName = user != null && user.getName() != null && !user.getName().isBlank()
+                ? user.getName().trim() : "User";
+        String rawEmail = user != null && user.getEmail() != null ? user.getEmail().trim() : "";
+        Role role = user != null && user.getRole() != null ? user.getRole() : Role.DRIVER;
+        String roleLabel = role == Role.DISPATCHER ? "Dispatcher" : "Driver";
+        String rawReason = reason != null && !reason.isBlank()
+                ? reason.trim() : "Your registration details could not be verified at this time.";
+        int currentYear = Year.now().getValue();
+
+        String content = String.format("""
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;">
+                  <tr>
+                    <td align="left">
+                      <span style="display:inline-block;background-color:#FFF1F2;border:1px solid #FECDD3;border-radius:999px;padding:6px 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#BE123C;">
+                        Registration Not Approved
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+                <h1 style="margin:0 0 10px 0;font-size:22px;line-height:1.3;font-weight:800;color:#172554;">
+                  FleetOps Registration Review Update
+                </h1>
+                <p style="margin:0 0 16px 0;font-size:14.5px;line-height:1.65;color:#334155;">
+                  Dear %s,<br/><br/>
+                  Thank you for applying for a %s account on FleetOps (%s). After reviewing your registration, the Administrator has not approved this request at this time.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:18px;">
+                  <tr>
+                    <td style="background-color:#FFF1F2;border:1px solid #FECDD3;border-left:4px solid #E11D48;border-radius:10px;padding:14px 16px;font-size:13.5px;line-height:1.6;color:#881337;">
+                      <strong>Review Reason:</strong> %s
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#475569;">
+                  If you believe this was an error or wish to clarify your details for review, please contact the FleetOps Administrator directly. Portal login remains disabled for unapproved accounts.
+                </p>
+                <p style="margin:0;font-size:14px;line-height:1.65;color:#334155;">
+                  Regards,<br/>
+                  <strong>FleetOps Administration Team</strong><br/>
+                  <span style="color:#64748B;font-size:12.5px;">Enterprise Logistics Management System</span>
+                </p>
+                """, escapeHtml(rawName), escapeHtml(roleLabel), escapeHtml(rawEmail), escapeHtml(rawReason));
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Enterprise Logistics Management",
+                "Update regarding your FleetOps registration review.",
+                content,
+                "FleetOps – Enterprise Logistics Management",
+                currentYear
+        );
+
+        String textBody = "Dear " + rawName + ",\n\n"
+                + "After reviewing your FleetOps registration (" + roleLabel + " - " + rawEmail + "), your account was not approved.\n"
+                + "Reason: " + rawReason + "\n\n"
+                + "Next Steps: Please contact the FleetOps Administrator if you wish to clarify your application details.\n\n"
+                + "Regards,\nFleetOps Administration Team\nEnterprise Logistics Management System";
+
+        return new RenderedEmail(ACCOUNT_REJECTED_SUBJECT, htmlBody, textBody);
+    }
+
+    /**
+     * Admin Alert Email for new pending registration.
+     */
+    public RenderedEmail buildAdminNewUserAlertEmail(UserDTO newUser, String approvalsUrl) {
+        String rawName = newUser != null && newUser.getName() != null ? newUser.getName().trim() : "User";
+        String rawEmail = newUser != null && newUser.getEmail() != null ? newUser.getEmail().trim() : "";
+        Role role = newUser != null && newUser.getRole() != null ? newUser.getRole() : Role.DRIVER;
+        String roleSentence = role == Role.DISPATCHER
+                ? "A new Dispatcher has registered and is waiting for approval."
+                : "A new Driver has registered and is waiting for approval.";
+        LocalDateTime created = newUser != null && newUser.getCreatedAt() != null ? newUser.getCreatedAt() : LocalDateTime.now();
+        String dateFormatted = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH).format(created);
+        boolean hasUrl = approvalsUrl != null && !approvalsUrl.isBlank();
+        int currentYear = Year.now().getValue();
+
+        String cta = hasUrl ? String.format("""
+                <p style="margin:20px 0;">
+                  <a href="%s" target="_blank" style="display:inline-block;background-color:#2563EB;border-radius:10px;color:#FFFFFF;font-size:13.5px;font-weight:700;padding:12px 24px;text-decoration:none;">
+                    Review Pending Approvals &rarr;
+                  </a>
+                </p>
+                """, escapeHtml(approvalsUrl)) : "";
+
+        String content = String.format("""
+                <span style="display:inline-block;background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:999px;padding:6px 14px;font-size:11px;font-weight:700;color:#1D4ED8;margin-bottom:14px;">
+                  Admin Action Required
+                </span>
+                <h1 style="margin:0 0 12px 0;font-size:21px;font-weight:800;color:#172554;">
+                  New User Registration – Approval Required
+                </h1>
+                <p style="margin:0 0 16px 0;font-size:14.5px;line-height:1.6;color:#334155;">
+                  %s
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;">
+                  <tr>
+                    <td style="padding:16px 18px;font-size:13.5px;line-height:1.75;color:#1E293B;">
+                      <div><strong>Name:</strong> %s</div>
+                      <div><strong>Email:</strong> %s</div>
+                      <div><strong>Role:</strong> %s</div>
+                      <div><strong>Registration Date:</strong> %s</div>
+                      <div><strong>Status:</strong> <span style="color:#B45309;font-weight:700;">Pending Approval</span></div>
+                    </td>
+                  </tr>
+                </table>
+                %s
+                """, escapeHtml(roleSentence), escapeHtml(rawName), escapeHtml(rawEmail), role.name(), escapeHtml(dateFormatted), cta);
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Enterprise Administration Alert",
+                roleSentence + " (" + rawName + ")",
+                content,
+                "FleetOps – Enterprise Logistics Management",
+                currentYear
+        );
+
+        String textBody = "New User Registration – Approval Required\n\n"
+                + roleSentence + "\n"
+                + "Name: " + rawName + "\n"
+                + "Email: " + rawEmail + "\n"
+                + "Role: " + role.name() + "\n"
+                + "Registration Date: " + dateFormatted + "\n"
+                + "Status: Pending Approval\n"
+                + (hasUrl ? "\nReview Approvals: " + approvalsUrl + "\n" : "");
+
+        return new RenderedEmail(ADMIN_APPROVAL_REQUIRED_SUBJECT, htmlBody, textBody);
+    }
+
+    public RenderedEmail buildTwoFactorOtpEmail(String otp, int expiryMinutes, String purposeLabel) {
+        String safeOtp = escapeHtml(otp != null ? otp.trim() : "");
+        String safePurpose = escapeHtml(purposeLabel != null && !purposeLabel.isBlank()
+                ? purposeLabel : "Two-Factor Authentication Verification");
+        int validMinutes = expiryMinutes > 0 ? expiryMinutes : 5;
+        int currentYear = Year.now().getValue();
+
+        String content = String.format("""
+                <h1 style="margin:0 0 10px 0;font-size:22px;font-weight:700;color:#172554;">%s</h1>
+                <p style="margin:0 0 20px 0;font-size:15px;line-height:1.65;color:#64748B;">
+                  Enter the one-time security code below to complete verification for your FleetOps account. This code expires in %d minutes.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;">
+                  <tr>
+                    <td align="center" style="background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:14px;padding:24px;">
+                      <span class="otp-digits" style="font-family:'SFMono-Regular',Consolas,monospace;font-size:34px;font-weight:800;letter-spacing:10px;color:#142B5C;">%s</span>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0;font-size:12px;color:#64748B;">If you did not initiate this security verification, please change your password immediately.</p>
+                """, safePurpose, validMinutes, safeOtp);
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Two-Factor Security Verification",
+                "Your FleetOps 2FA code expires in " + validMinutes + " minutes",
+                content,
+                "FleetOps Security Team",
+                currentYear
+        );
+        String textBody = safePurpose + "\n\nVerification Code: " + safeOtp
+                + "\nExpires in: " + validMinutes + " minutes.\nDo not share this code with anyone.";
+        return new RenderedEmail("FleetOps Security – Two-Factor Verification Code", htmlBody, textBody);
+    }
+
+    public RenderedEmail buildSecurityAlertEmail(String userName, String eventTitle, String eventSummary) {
+        String safeName = escapeHtml(userName != null && !userName.isBlank() ? userName : "User");
+        String safeTitle = escapeHtml(eventTitle != null ? eventTitle : "Account Security Update");
+        String safeSummary = escapeHtml(eventSummary != null ? eventSummary : "A security change occurred on your FleetOps account.");
+        String timestamp = DATE_FORMATTER.format(LocalDateTime.now());
+        int currentYear = Year.now().getValue();
+
+        String content = String.format("""
+                <h1 style="margin:0 0 10px 0;font-size:22px;font-weight:700;color:#172554;">%s</h1>
+                <p style="margin:0 0 16px 0;font-size:15px;line-height:1.65;color:#64748B;">
+                  Hello %s, we are notifying you of the following security event on your FleetOps account:
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:20px;">
+                  <tr>
+                    <td style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-left:4px solid #2563EB;border-radius:10px;padding:16px;font-size:14px;color:#1E293B;">
+                      <div style="font-weight:700;margin-bottom:6px;">%s</div>
+                      <div style="color:#475569;margin-bottom:8px;">%s</div>
+                      <div style="font-size:12px;color:#64748B;">Timestamp: %s</div>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0;font-size:12px;color:#64748B;">If you did not authorize this action, please reset your password and contact your administrator immediately.</p>
+                """, safeTitle, safeName, safeTitle, safeSummary, escapeHtml(timestamp));
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Account Security Alert",
+                eventTitle,
+                content,
+                "FleetOps Security Team",
+                currentYear
+        );
+        String textBody = eventTitle + "\n\n" + eventSummary + "\nTimestamp: " + timestamp;
+        return new RenderedEmail("FleetOps Security Alert – " + eventTitle, htmlBody, textBody);
     }
 
     public String buildRoleSpecificSummary(Role role) {

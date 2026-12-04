@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,10 +28,31 @@ public class Driver {
     private String city;
     @Column(name="license_number")
     private String licenseNumber;
+    @Column(name="license_type")
+    private String licenseType;
     @Column(name="license_expiry")
     private LocalDate licenseExpiry;
     @Column(name="experience_years")
     private int experienceYears;
+    @Column(name="emergency_contact")
+    private String emergencyContact;
+    @Enumerated(EnumType.STRING)
+    @Column(name="verification_status")
+    private DriverVerificationStatus verificationStatus;
+    @Column(name="rejection_reason")
+    private String rejectionReason;
+    @Column(name="verified_by")
+    private String verifiedBy;
+    @Column(name="verified_at")
+    private LocalDateTime verifiedAt;
+    @Column(name="license_document_data")
+    private String licenseDocumentData;
+    @Column(name="license_document_name")
+    private String licenseDocumentName;
+    @Column(name="license_document_type")
+    private String licenseDocumentType;
+    @Column(name="profile_photo_data")
+    private String profilePhotoData;
     @Enumerated(EnumType.STRING)
     private DriverStatus status; // AVAILABLE, ASSIGNED, ON_DELIVERY, ON_LEAVE, INACTIVE
     @Column(name="vehicle_id")
@@ -39,6 +61,7 @@ public class Driver {
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "driver_shipments", joinColumns = @JoinColumn(name = "driver_id"))
     @Column(name = "shipment_id")
+    @BatchSize(size = 50)
     @Builder.Default
     private List<String> currentShipmentIds = new ArrayList<>();
 

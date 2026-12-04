@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Truck, User, ArrowRight, CheckCircle2, ShieldAlert, X, RefreshCw } from "lucide-react";
 import { aiService } from "../../services/aiService";
 import { useToast } from "../Toast";
@@ -10,7 +10,8 @@ export const RecoveryCopilotModal = ({ isOpen, onClose, shipmentId, onActionAppl
   const [data, setData] = useState(null);
   const [applying, setApplying] = useState(false);
 
-  const fetchRecommendations = async () => {
+  const fetchRecommendations = useCallback(async () => {
+    if (!shipmentId) return;
     setLoading(true);
     try {
       const res = await aiService.getRecoveryRecommendations({ shipmentId });
@@ -20,7 +21,16 @@ export const RecoveryCopilotModal = ({ isOpen, onClose, shipmentId, onActionAppl
     } finally {
       setLoading(false);
     }
-  };
+  }, [shipmentId, toastError]);
+
+  useEffect(() => {
+    if (isOpen && shipmentId) {
+      setData(null);
+      fetchRecommendations();
+    } else if (!isOpen) {
+      setData(null);
+    }
+  }, [isOpen, shipmentId, fetchRecommendations]);
 
   const handleApply = async (suggestion) => {
     setApplying(true);

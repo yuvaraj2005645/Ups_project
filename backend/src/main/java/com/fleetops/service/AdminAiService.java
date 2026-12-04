@@ -8,6 +8,7 @@ import com.fleetops.model.*;
 import com.fleetops.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +32,9 @@ public class AdminAiService {
     private final WarehouseRepository warehouseRepository;
     private final AiClient aiClient;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private OperationsAssistantService operationsAssistantService;
 
     // ========================================================
     // A. Fleet Demand Forecasting
@@ -265,12 +269,32 @@ public class AdminAiService {
     // D. AI Report Summaries
     // ========================================================
     public ReportSummaryDtos.Response generateReportSummary(ReportSummaryDtos.Request request) {
-        String range = request != null && request.getDateRange() != null ? request.getDateRange() : "all";
+        String range = request != null && request.getDateRange() != null ? request.getDateRange().trim().toLowerCase() : "all";
 
-        List<Shipment> shipments = shipmentRepository.findAll();
+        LocalDate today = LocalDate.now();
+        LocalDate startDate = switch (range) {
+            case "today" -> today;
+            case "week", "7d" -> today.minusDays(6);
+            case "month", "30d" -> today.withDayOfMonth(1);
+            default -> null;
+        };
+
+        List<Shipment> allShipments = shipmentRepository.findAll();
+        List<Shipment> shipments = allShipments.stream()
+                .filter(s -> startDate == null || (s.getCreatedAt() != null && !s.getCreatedAt().toLocalDate().isBefore(startDate)))
+                .toList();
         List<Vehicle> vehicles = vehicleRepository.findAll();
         List<Driver> drivers = driverRepository.findAll();
-        List<Delivery> deliveries = deliveryRepository.findAll();
+        List<Route> routes = routeRepository.findAll();
+        List<Delivery> deliveries = deliveryRepository.findAll().stream()
+                .filter(d -> startDate == null || (d.getCreatedAt() != null && !d.getCreatedAt().toLocalDate().isBefore(startDate)))
+                .toList();
+
+        Set<String> busyVehicleIds = routes.stream()
+                .filter(r -> r.getStatus() == RouteStatus.ACTIVE || r.getStatus() == RouteStatus.PLANNED)
+                .map(Route::getVehicleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
 
         int totalShipments = shipments.size();
         long delivered = shipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count();
@@ -278,36 +302,44 @@ public class AdminAiService {
         long failed = shipments.stream().filter(s -> s.getStatus() == ShipmentStatus.FAILED_DELIVERY).count();
         long active = shipments.stream().filter(s -> s.getStatus() == ShipmentStatus.IN_TRANSIT || s.getStatus() == ShipmentStatus.OUT_FOR_DELIVERY).count();
 
-        double onTimeRate = totalShipments > 0 ? ((double) (totalShipments - delayed - failed) / totalShipments) * 100.0 : 100.0;
+        double onTimeRate = totalShipments > 0 ? ((double) Math.max(0, totalShipments - delayed - failed) / totalShipments) * 100.0 : 0.0;
 
         int totalVehicles = vehicles.size();
-        long availableVehicles = vehicles.stream().filter(v -> v.getStatus() == VehicleStatus.AVAILABLE).count();
+        long availableVehicles = vehicles.stream()
+                .filter(v -> v.getStatus() == VehicleStatus.AVAILABLE && !busyVehicleIds.contains(v.getId()))
+                .count();
         long maintenanceVehicles = vehicles.stream().filter(v -> v.getStatus() == VehicleStatus.UNDER_MAINTENANCE).count();
 
         List<String> highlights = new ArrayList<>();
-        highlights.add("Total registered consignments: " + totalShipments + " across operational lifecycle.");
-        highlights.add("Delivered drop completion: " + delivered + " shipments successfully closed.");
-        highlights.add("Estimated on-time delivery rate: " + Math.round(onTimeRate * 10.0) / 10.0 + "%.");
-        highlights.add("Active transit: " + active + " shipments currently in progress or out for delivery.");
+        highlights.add("Shipments in window (" + range.toUpperCase() + "): " + totalShipments + " registered across operational records.");
+        highlights.add("Delivered drop completion: " + delivered + " shipment(s) completed, " + deliveries.size() + " delivery record(s) logged.");
+        highlights.add(totalShipments > 0
+                ? "On-time performance rate: " + Math.round(onTimeRate * 10.0) / 10.0 + "%."
+                : "On-time performance rate: N/A (no shipments recorded in this date window).");
+        highlights.add("Active transit: " + active + " shipment(s) currently IN_TRANSIT or OUT_FOR_DELIVERY.");
 
         List<String> issues = new ArrayList<>();
         if (delayed > 0) issues.add(delayed + " shipment(s) currently marked DELAYED in telemetry.");
         if (failed > 0) issues.add(failed + " shipment drop(s) experienced delivery failure.");
-        if (maintenanceVehicles > 0) issues.add(maintenanceVehicles + " fleet vehicle(s) grounded for maintenance.");
-        if (issues.isEmpty()) issues.add("Zero critical bottlenecks reported in the current evaluation window.");
+        if (maintenanceVehicles > 0) issues.add(maintenanceVehicles + " fleet vehicle(s) under maintenance.");
+        if (issues.isEmpty()) issues.add("Zero delayed, failed, or maintenance bottlenecks in the current evaluation window.");
 
         List<String> recs = new ArrayList<>();
-        if (delayed > 0) recs.add("Initiate AI Recovery Copilot on delayed consignments to reallocate spare vehicle capacity.");
-        if (maintenanceVehicles > 0) recs.add("Expedite fleet service turnarounds for grounded assets.");
-        recs.add("Maintain driver shift schedules within the 8-hour recommended continuous operating envelope.");
+        if (delayed > 0) recs.add("Review delayed shipments and reallocate to " + availableVehicles + " unblocked available fleet vehicle(s).");
+        if (maintenanceVehicles > 0) recs.add("Complete scheduled inspections and maintenance turnarounds for grounded vehicles.");
+        if (recs.isEmpty()) recs.add("Fleet and shipment pipelines are balanced; continue standard route adherence monitoring.");
 
-        String execSummary = "Executive Operations Summary (" + range.toUpperCase() + "): Out of " + totalShipments +
-                " total consignments, " + delivered + " are completed (" + Math.round(onTimeRate) +
-                "% on-time metric) with " + active + " in transit. Fleet operates " + availableVehicles +
-                " available vehicles and " + maintenanceVehicles + " under maintenance across " + drivers.size() + " registered drivers.";
+        String execSummary = totalShipments > 0
+                ? "Executive Operations Summary (" + range.toUpperCase() + "): " + totalShipments +
+                " shipment(s) tracked with " + delivered + " completed (" + Math.round(onTimeRate) +
+                "% on-time rate) and " + active + " actively in transit. Fleet has " + availableVehicles +
+                " of " + totalVehicles + " vehicles free for dispatch (" + maintenanceVehicles + " under maintenance) across " + drivers.size() + " drivers."
+                : "Executive Operations Summary (" + range.toUpperCase() + "): No shipments recorded in this selected period (" +
+                allShipments.size() + " total lifetime shipments). Fleet has " + availableVehicles + " of " + totalVehicles +
+                " vehicles available across " + drivers.size() + " registered drivers.";
 
-        String dataBasis = "Aggregated from " + totalShipments + " shipments, " + totalVehicles +
-                " vehicles, and " + deliveries.size() + " delivery fulfillment records.";
+        String dataBasis = "Computed strictly from Neon PostgreSQL (" + range.toUpperCase() + " window): " +
+                totalShipments + " shipments, " + totalVehicles + " vehicles, " + routes.size() + " routes, and " + deliveries.size() + " deliveries.";
 
         return ReportSummaryDtos.Response.builder()
                 .dateRange(range)
@@ -331,128 +363,20 @@ public class AdminAiService {
     // E. Natural-Language Operations Assistant
     // ========================================================
     public NaturalLanguageQueryDtos.Response answerOperationsQuery(NaturalLanguageQueryDtos.Request request) {
-        String query = request.getQuery() != null ? request.getQuery().trim() : "";
-        if (query.isBlank()) {
-            return NaturalLanguageQueryDtos.Response.builder()
-                    .originalQuery(query)
-                    .answer("Please provide an operational question regarding shipments, fleet vehicles, drivers, or delivery metrics.")
-                    .dataContext("Empty query")
-                    .supportingRecordsCount(0)
-                    .supportedByData(false)
-                    .build();
+        if (operationsAssistantService != null) {
+            return operationsAssistantService.answerAsAdmin(request);
         }
-
-        String lower = query.toLowerCase();
-
-        List<Shipment> shipments = shipmentRepository.findAll();
-        List<Vehicle> vehicles = vehicleRepository.findAll();
-        List<Driver> drivers = driverRepository.findAll();
-        List<Delivery> deliveries = deliveryRepository.findAll();
-
-        String answer;
-        String dataContext;
-        int count = 0;
-        boolean supported = true;
-        boolean aiUsed = false;
-        Object supportingData = null;
-
-        if (lower.contains("failed") || lower.contains("fail")) {
-            List<Shipment> failed = shipments.stream()
-                    .filter(s -> s.getStatus() == ShipmentStatus.FAILED_DELIVERY)
-                    .collect(Collectors.toList());
-            count = failed.size();
-            supportingData = failed.stream().map(s -> Map.of("id", s.getId(), "customer", s.getCustomerName(), "address", s.getDeliveryAddress())).collect(Collectors.toList());
-            dataContext = "Shipments with status FAILED_DELIVERY";
-            if (failed.isEmpty()) {
-                answer = "There are currently no recorded failed deliveries in the FleetOps database.";
-            } else {
-                Map<String, Long> byCity = failed.stream()
-                        .map(Shipment::getDeliveryAddress)
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.groupingBy(a -> a, Collectors.counting()));
-                answer = "There are currently " + failed.size() + " failed delivery record(s) in the system. Affected shipments include: " +
-                        failed.stream().map(Shipment::getId).limit(5).collect(Collectors.joining(", ")) + ".";
-            }
-        } else if (lower.contains("vehicle") && (lower.contains("unavailable") || lower.contains("maintenance") || lower.contains("offline"))) {
-            List<Vehicle> unavail = vehicles.stream()
-                    .filter(v -> v.getStatus() == VehicleStatus.UNDER_MAINTENANCE || v.getStatus() == VehicleStatus.INACTIVE)
-                    .collect(Collectors.toList());
-            count = unavail.size();
-            supportingData = unavail.stream().map(v -> Map.of("id", v.getId(), "registration", v.getRegistrationNumber(), "status", v.getStatus().name())).collect(Collectors.toList());
-            dataContext = "Vehicles with status UNDER_MAINTENANCE or INACTIVE";
-            if (unavail.isEmpty()) {
-                answer = "All fleet vehicles are currently active and available or assigned.";
-            } else {
-                answer = "There are " + unavail.size() + " vehicle(s) currently unavailable: " +
-                        unavail.stream().map(v -> v.getRegistrationNumber() + " (" + v.getStatus() + ")").collect(Collectors.joining(", ")) + ".";
-            }
-        } else if (lower.contains("attention") || lower.contains("urgent") || lower.contains("priority")) {
-            List<Shipment> urgent = shipments.stream()
-                    .filter(s -> s.getStatus() == ShipmentStatus.DELAYED || s.getStatus() == ShipmentStatus.FAILED_DELIVERY || s.getPriority() == ShipmentPriority.URGENT)
-                    .collect(Collectors.toList());
-            count = urgent.size();
-            supportingData = urgent.stream().map(s -> Map.of("id", s.getId(), "customer", s.getCustomerName(), "priority", s.getPriority().name(), "status", s.getStatus().name())).collect(Collectors.toList());
-            dataContext = "Shipments with URGENT priority, DELAYED status, or FAILED_DELIVERY";
-            if (urgent.isEmpty()) {
-                answer = "No shipments currently require urgent intervention. All consignments are within expected delivery parameters.";
-            } else {
-                answer = "Found " + urgent.size() + " shipment(s) requiring attention: " +
-                        urgent.stream().map(s -> s.getId() + " (" + s.getPriority() + ", " + s.getStatus() + ")").limit(5).collect(Collectors.joining(", ")) +
-                        (urgent.size() > 5 ? " and " + (urgent.size() - 5) + " more." : ".");
-            }
-        } else if (lower.contains("driver") && (lower.contains("available") || lower.contains("active") || lower.contains("how many"))) {
-            List<Driver> availDrivers = drivers.stream()
-                    .filter(d -> d.getStatus() == DriverStatus.AVAILABLE)
-                    .collect(Collectors.toList());
-            count = availDrivers.size();
-            supportingData = availDrivers.stream().map(d -> Map.of("id", d.getId(), "name", d.getName())).collect(Collectors.toList());
-            dataContext = "Driver roster";
-            answer = "There are currently " + drivers.size() + " total registered drivers, of which " +
-                    availDrivers.size() + " are currently AVAILABLE for immediate assignment.";
-        } else if (lower.contains("utilization") || lower.contains("capacity") || lower.contains("weight") || lower.contains("load")) {
-            double avgWeight = vehicles.stream().mapToDouble(v -> v.getMaxWeightKg() > 0 ? (v.getCurrentWeightKg() / v.getMaxWeightKg()) * 100 : 0).average().orElse(0);
-            count = vehicles.size();
-            dataContext = "Fleet capacity telemetry";
-            answer = "Current average fleet weight utilization is " + Math.round(avgWeight * 10.0) / 10.0 + "% across " +
-                    vehicles.size() + " registered vehicles.";
-        } else {
-            // General query: attempt AI synthesis if LLM available, or provide clean factual fallback
-            if (aiClient.isAvailable()) {
-                String sys = "You are FleetOps Operations Intelligence Assistant. Answer the admin's question strictly using the provided fleet context data. Never invent facts. If the context does not contain the answer, say so clearly.";
-                String context = "Active Shipments: " + shipments.size() + ", Delivered: " + shipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count() +
-                        ", Delayed: " + shipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELAYED).count() +
-                        ", Vehicles: " + vehicles.size() + " (Available: " + vehicles.stream().filter(v -> v.getStatus() == VehicleStatus.AVAILABLE).count() + ")" +
-                        ", Drivers: " + drivers.size();
-                Optional<String> res = aiClient.prompt(sys, "Question: " + query + "\nContext: " + context);
-                if (res.isPresent()) {
-                    answer = res.get();
-                    dataContext = "FleetOps operational databases (AI synthesized via " + aiClient.getModelName() + ")";
-                    aiUsed = true;
-                } else {
-                    answer = "FleetOps currently tracks " + shipments.size() + " shipments, " + vehicles.size() + " vehicles, and " + drivers.size() + " drivers. For specific queries, try asking about failed deliveries, unavailable vehicles, or shipments requiring attention.";
-                    dataContext = "General FleetOps system summary";
-                }
-            } else {
-                answer = "FleetOps currently tracks " + shipments.size() + " shipments, " + vehicles.size() + " vehicles, and " + drivers.size() + " drivers. For specific queries, try asking: 'Which vehicles are currently unavailable?', 'Which areas had failed deliveries?', or 'Which shipments need attention today?'.";
-                dataContext = "General FleetOps system summary";
-            }
-        }
-
-        return NaturalLanguageQueryDtos.Response.builder()
-                .originalQuery(query)
-                .answer(answer)
-                .dataContext(dataContext)
-                .supportingRecordsCount(count)
-                .supportedByData(supported)
-                .supportingData(supportingData)
-                .metadata(AiMetadata.builder()
-                        .provider(aiUsed ? aiClient.getProviderName() : "FleetOps Operations Intelligence")
-                        .model(aiUsed ? aiClient.getModelName() : "nl-query-engine-v1")
-                        .executionMode(aiUsed ? "EXTERNAL_LLM" : "DETERMINISTIC_ENGINE")
-                        .dataBasis("Live FleetOps operational database tables with role-scoped authorization")
-                        .prototypeEstimate(false)
-                        .generatedAt(LocalDateTime.now())
-                        .build())
-                .build();
+        OperationsAssistantService engine = new OperationsAssistantService(
+                null,
+                shipmentRepository,
+                vehicleRepository,
+                driverRepository,
+                routeRepository,
+                deliveryRepository,
+                null,
+                null,
+                aiClient
+        );
+        return engine.answerAsAdmin(request);
     }
 }

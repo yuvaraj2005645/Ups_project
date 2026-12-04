@@ -29,4 +29,10 @@ public class Customer {
     @Column(name="registered_at")
     private LocalDateTime registeredAt;
     private boolean active;
+
+    @Transient
+    private long shipmentsCount;
+
+    @Transient
+    private long completedShipments;
 }

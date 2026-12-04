@@ -3,17 +3,26 @@ package com.fleetops.service;
 import com.fleetops.dto.*;
 import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.exception.ResourceNotFoundException;
+import com.fleetops.model.Route;
+import com.fleetops.model.RouteStatus;
 import com.fleetops.model.Shipment;
 import com.fleetops.model.Vehicle;
 import com.fleetops.model.VehicleStatus;
+import com.fleetops.model.VehicleType;
+import com.fleetops.repository.DriverRepository;
+import com.fleetops.repository.RouteRepository;
 import com.fleetops.repository.ShipmentRepository;
 import com.fleetops.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,9 +34,57 @@ public class VehicleService {
     private final ShipmentRepository shipmentRepository;
     private final AuditLogService auditLogService;
 
+    @Autowired(required = false)
+    private RouteRepository routeRepository;
+
+    @Autowired(required = false)
+    private DriverRepository driverRepository;
+
+    public void assertDriverCanAccessVehicle(String vehicleId, UserDetails userDetails) {
+        if (userDetails == null) return;
+        boolean isDriver = userDetails.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_DRIVER".equals(a.getAuthority()));
+        if (!isDriver) return;
+
+        com.fleetops.model.Driver driver = driverRepository != null
+                ? driverRepository.findByEmailIgnoreCase(userDetails.getUsername()).orElse(null)
+                : null;
+        if (driver == null) {
+            throw new AccessDeniedException("No driver profile linked to this account.");
+        }
+        Vehicle vehicle = getById(vehicleId);
+        boolean ownsByVehicle = driver.getId().equalsIgnoreCase(vehicle.getDriverId())
+                || vehicleId.equalsIgnoreCase(driver.getVehicleId());
+        boolean ownsByRoute = routeRepository != null && routeRepository.findByDriverId(driver.getId()).stream()
+                .anyMatch(r -> vehicleId.equalsIgnoreCase(r.getVehicleId()));
+        boolean ownsByShipment = shipmentRepository.findByDriverId(driver.getId()).stream()
+                .anyMatch(s -> vehicleId.equalsIgnoreCase(s.getVehicleId()));
+        if (!ownsByVehicle && !ownsByRoute && !ownsByShipment) {
+            throw new AccessDeniedException("Drivers can only view vehicles assigned to them.");
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<Vehicle> getAll() {
         return vehicleRepository.findAll();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Vehicle> getAll(String search, VehicleStatus status) {
+        return getAll(search, status, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Vehicle> getAll(String search, VehicleStatus status, VehicleType type) {
+        String query = search != null ? search.trim().toLowerCase() : "";
+        return vehicleRepository.findAll().stream()
+                .filter(v -> status == null || v.getStatus() == status)
+                .filter(v -> type == null || v.getType() == type)
+                .filter(v -> query.isEmpty()
+                        || (v.getRegistrationNumber() != null && v.getRegistrationNumber().toLowerCase().contains(query))
+                        || (v.getManufacturer() != null && v.getManufacturer().toLowerCase().contains(query))
+                        || (v.getModel() != null && v.getModel().toLowerCase().contains(query)))
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -85,6 +142,17 @@ public class VehicleService {
         return updated;
     }
 
+    public Vehicle updateStatus(String id, VehicleStatus status) {
+        if (status == null) {
+            throw new BusinessRuleException("Vehicle status is required");
+        }
+        Vehicle vehicle = getById(id);
+        vehicle.setStatus(status);
+        Vehicle updated = vehicleRepository.save(vehicle);
+        auditLogService.recordCurrent("VEHICLE_STATUS_UPDATED", "VEHICLE", id, "Vehicle status updated to " + status);
+        return updated;
+    }
+
     public void delete(String id) {
         if (!vehicleRepository.existsById(id)) throw new ResourceNotFoundException("Vehicle not found with ID: " + id);
         auditLogService.recordCurrent("VEHICLE_DELETED", "VEHICLE", id, "Vehicle deleted from fleet by administrator");
@@ -114,8 +182,14 @@ public class VehicleService {
 
     @Transactional(readOnly = true)
     public List<Vehicle> getAvailableVehicles() {
-        return vehicleRepository.findAll().stream()
-                .filter(v -> v.getStatus() == VehicleStatus.AVAILABLE)
+        Set<String> busyVehicleIds = routeRepository == null ? Set.of() : routeRepository
+                .findByStatusIn(List.of(RouteStatus.ACTIVE, RouteStatus.PLANNED)).stream()
+                .map(Route::getVehicleId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toSet());
+
+        return vehicleRepository.findByStatus(VehicleStatus.AVAILABLE).stream()
+                .filter(v -> !busyVehicleIds.contains(v.getId()))
                 .collect(Collectors.toList());
     }
 
@@ -125,11 +199,14 @@ public class VehicleService {
         double reqVolume = request.getVolumeM3();
 
         if (request.getShipmentId() != null && !request.getShipmentId().isBlank() && (reqWeight <= 0 || reqVolume <= 0)) {
-            Shipment shipment = shipmentRepository.findById(request.getShipmentId()).orElse(null);
-            if (shipment != null) {
-                if (reqWeight <= 0) reqWeight = shipment.getWeightKg();
-                if (reqVolume <= 0) reqVolume = shipment.getVolumeM3();
-            }
+            Shipment shipment = shipmentRepository.findById(request.getShipmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + request.getShipmentId()));
+            if (reqWeight <= 0) reqWeight = shipment.getWeightKg();
+            if (reqVolume <= 0) reqVolume = shipment.getVolumeM3();
+        }
+
+        if (reqWeight <= 0 || reqVolume <= 0) {
+            throw new com.fleetops.exception.ValidationException("Weight and volume must be greater than zero");
         }
 
         final double finalReqWeight = reqWeight;
@@ -164,11 +241,26 @@ public class VehicleService {
     }
 
     public Vehicle confirmAllocation(String vehicleId, String shipmentId) {
+        Shipment shipment = shipmentRepository.findById(shipmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
+
+        String previousVehicleId = shipment.getVehicleId();
+        if (previousVehicleId != null && !previousVehicleId.isBlank()) {
+            if (previousVehicleId.equalsIgnoreCase(vehicleId)) {
+                Vehicle currentVehicle = vehicleRepository.findByIdWithLock(vehicleId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with ID: " + vehicleId));
+                if (currentVehicle.getStatus() == VehicleStatus.AVAILABLE) {
+                    currentVehicle.setStatus(VehicleStatus.ASSIGNED);
+                    return vehicleRepository.save(currentVehicle);
+                }
+                return currentVehicle;
+            }
+            releaseShipment(previousVehicleId, shipment.getWeightKg(), shipment.getVolumeM3());
+        }
+
         // Acquire pessimistic row-level write lock to prevent race conditions during concurrent allocation
         Vehicle vehicle = vehicleRepository.findByIdWithLock(vehicleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with ID: " + vehicleId));
-        Shipment shipment = shipmentRepository.findById(shipmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
 
         if (vehicle.getStatus() == VehicleStatus.UNDER_MAINTENANCE || vehicle.getStatus() == VehicleStatus.INACTIVE) {
             throw new BusinessRuleException("Cannot allocate to vehicle with status: " + vehicle.getStatus());

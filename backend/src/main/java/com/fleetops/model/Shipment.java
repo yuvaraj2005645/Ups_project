@@ -61,4 +61,8 @@ public class Shipment {
     private LocalDateTime updatedAt;
     private String createdBy;
     private String notes;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
 }

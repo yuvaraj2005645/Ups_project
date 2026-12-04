@@ -43,19 +43,24 @@ public class DriverAiService {
     private final AiClient aiClient;
     private final ObjectMapper objectMapper;
 
-    private static final Pattern SHIPMENT_PATTERN = Pattern.compile("SH-[0-9A-Z]{4,10}", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHIPMENT_PATTERN = Pattern.compile("\\bSH-[0-9A-Z-]+\\b", Pattern.CASE_INSENSITIVE);
 
     public Driver getDriverForUser(String userEmail, String requestedDriverId) {
+        if (userEmail != null && !userEmail.isBlank()) {
+            Driver ownDriver = driverService.findByEmail(userEmail);
+            if (ownDriver != null) {
+                if (requestedDriverId != null && !requestedDriverId.isBlank()
+                        && !ownDriver.getId().equalsIgnoreCase(requestedDriverId)) {
+                    throw new AccessDeniedException("Drivers can only access their own operational data");
+                }
+                return ownDriver;
+            }
+        }
         if (requestedDriverId != null && !requestedDriverId.isBlank()) {
             Driver d = driverRepository.findById(requestedDriverId).orElse(null);
             if (d != null) return d;
         }
-        if (userEmail != null && !userEmail.isBlank()) {
-            Driver d = driverService.findByEmail(userEmail);
-            if (d != null) return d;
-        }
-        return driverRepository.findAll().stream().findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("No drivers registered in the system"));
+        throw new ResourceNotFoundException("Driver profile not found for this account");
     }
 
     public void assertDriverOwnsShipment(Driver driver, Shipment shipment) {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Search, X } from "lucide-react";
 export const SearchBar = ({
   value: initialValue = "",
@@ -8,15 +8,27 @@ export const SearchBar = ({
   className = ""
 }) => {
   const [searchTerm, setSearchTerm] = useState(initialValue);
+  const isFirstRenderRef = useRef(true);
+  const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
   useEffect(() => {
     setSearchTerm(initialValue);
   }, [initialValue]);
+
   useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
     const handler = setTimeout(() => {
-      onChange(searchTerm);
+      onChangeRef.current?.(searchTerm);
     }, debounceMs);
     return () => clearTimeout(handler);
-  }, [searchTerm, debounceMs, onChange]);
+  }, [searchTerm, debounceMs]);
   return <div className={`relative flex items-center ${className}`}><Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" /><input
     type="text"
     value={searchTerm}

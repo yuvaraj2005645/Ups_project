@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   User,
   Shield,
@@ -14,14 +15,17 @@ import {
   Save,
   X,
   MapPin,
+  FileCheck,
 } from "lucide-react";
 import { driverService } from "../../services/driverService";
 import { vehicleService } from "../../services/vehicleService";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useToast } from "../../components/Toast";
+import { formatDate } from "../../utils/formatters";
 
 export const DriverProfilePage = () => {
+  const navigate = useNavigate();
   const { success, error } = useToast();
 
   const [driver, setDriver] = useState(null);
@@ -46,41 +50,27 @@ export const DriverProfilePage = () => {
           setVehicle(v);
         }
       } catch (err) {
-        // Fallback: try fetching all and matching by email (older fallback)
-        try {
-          const drivers = await driverService.getAll();
-          const d = drivers[0];
-          if (d) {
-            setDriver(d);
-            setEditForm({ phone: d.phone || "", address: d.address || "", city: d.city || "" });
-            if (d.vehicleId) {
-              const v = await vehicleService.getById(d.vehicleId).catch(() => null);
-              setVehicle(v);
-            }
-          }
-        } catch {
-          error("Error", "Could not load driver profile.");
-        }
+        error("Error", err.response?.data?.message || "Could not load driver profile.");
       } finally {
         setLoading(false);
       }
     };
     fetchDriver();
-  }, []);
+  }, [error]);
 
   const toggleShiftDuty = async () => {
     if (!driver) return;
     setIsUpdatingShift(true);
     const nextStatus = driver.status === "AVAILABLE" ? "ON_LEAVE" : "AVAILABLE";
     try {
-      const updated = await driverService.update(driver.id, { status: nextStatus });
+      const updated = await driverService.updateMe({ status: nextStatus });
       setDriver(updated);
       success(
         "Shift Updated",
         nextStatus === "AVAILABLE" ? "You are now ON DUTY & AVAILABLE" : "You are now OFF DUTY"
       );
     } catch (err) {
-      error("Error", "Could not update duty status.");
+      error("Error", err.response?.data?.message || "Could not update duty status.");
     } finally {
       setIsUpdatingShift(false);
     }
@@ -116,43 +106,101 @@ export const DriverProfilePage = () => {
   if (loading) return <LoadingSpinner fullPage message="Loading driver profile..." />;
   if (!driver) return <div className="p-8 text-center text-slate-500">Driver profile not found.</div>;
 
-  const expiryDate = new Date(driver.licenseExpiry);
-  const daysUntilExpiry = Math.ceil((expiryDate.getTime() - Date.now()) / (1e3 * 60 * 60 * 24));
-  const isExpiringSoon = daysUntilExpiry <= 90 && daysUntilExpiry > 0;
-  const isExpired = daysUntilExpiry <= 0;
+  const hasValidExpiry = Boolean(driver.licenseExpiry && !String(driver.licenseExpiry).startsWith("1970"));
+  const expiryDate = hasValidExpiry ? new Date(driver.licenseExpiry) : null;
+  const daysUntilExpiry = expiryDate ? Math.ceil((expiryDate.getTime() - Date.now()) / (1e3 * 60 * 60 * 24)) : null;
+  const isExpiringSoon = daysUntilExpiry !== null && daysUntilExpiry <= 90 && daysUntilExpiry > 0;
+  const isExpired = daysUntilExpiry !== null && daysUntilExpiry <= 0;
   const isAvailable = driver.status === "AVAILABLE";
+  const verificationStatus = driver.verificationStatus || "PROFILE_INCOMPLETE";
+  const slaRate = driver.totalDeliveries > 0
+    ? `${Math.round(((driver.successfulDeliveries || 0) / driver.totalDeliveries) * 100)}%`
+    : "No trips yet";
+  const ratingDisplay = driver.performanceRating > 0 ? driver.performanceRating.toFixed(1) : "Not rated";
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Top Banner with Duty Toggle */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-4">
-          <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xl shadow-sm">
-            {driver.name.charAt(0)}
-          </div>
+          {driver.profilePhotoData ? (
+            <img src={driver.profilePhotoData} alt={driver.name} className="w-14 h-14 rounded-2xl object-cover border border-slate-200 shadow-sm" />
+          ) : (
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xl shadow-sm">
+              {driver.name?.charAt(0) || "D"}
+            </div>
+          )}
           <div>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-slate-900 tracking-tight">{driver.name}</h2>
               <StatusBadge status={driver.status} type="driver" />
+              <StatusBadge status={verificationStatus} />
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {driver.city} &bull; {driver.experienceYears} Years Commercial Driving Experience
+              {driver.city || "Location not set"} &bull; {driver.experienceYears || 0} Years Commercial Driving Experience
             </p>
           </div>
         </div>
-        <button
-          onClick={toggleShiftDuty}
-          disabled={isUpdatingShift}
-          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 self-start sm:self-auto disabled:opacity-60 ${
-            isAvailable
-              ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
-              : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-          }`}
-        >
-          <Power className="w-4 h-4" />
-          <span>{isAvailable ? "Clock Off Duty" : "Go On Duty (Available)"}</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => navigate("/driver/complete-profile")}
+            className="px-3.5 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center gap-1.5"
+          >
+            <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{verificationStatus === "VERIFIED" ? "Credentials" : "Complete Verification"}</span>
+          </button>
+          <button
+            onClick={toggleShiftDuty}
+            disabled={isUpdatingShift || verificationStatus !== "VERIFIED"}
+            title={verificationStatus !== "VERIFIED" ? "Account must be verified by Admin before toggling duty" : ""}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 disabled:opacity-50 ${
+              isAvailable
+                ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
+                : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+            }`}
+          >
+            <Power className="w-4 h-4" />
+            <span>{isAvailable ? "Clock Off Duty" : "Go On Duty (Available)"}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Onboarding / Verification Banner */}
+      {verificationStatus !== "VERIFIED" && (
+        <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+          verificationStatus === "REJECTED"
+            ? "bg-rose-50 border-rose-200 text-rose-900"
+            : "bg-amber-50 border-amber-200 text-amber-900"
+        }`}>
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                {verificationStatus === "PENDING_VERIFICATION"
+                  ? "Verification Pending Admin Review"
+                  : verificationStatus === "REJECTED"
+                  ? "Verification Rejected"
+                  : "Driver Onboarding Incomplete"}
+              </p>
+              <p className="mt-0.5 opacity-90">
+                {verificationStatus === "REJECTED"
+                  ? `Reason: ${driver.rejectionReason || "Please fix your license details and resubmit."}`
+                  : verificationStatus === "PENDING_VERIFICATION"
+                  ? "Your driving license and credentials have been submitted for approval."
+                  : "Upload your driving license details and identity verification to unlock route assignments."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/driver/complete-profile")}
+            className="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-semibold shrink-0 hover:bg-slate-800"
+          >
+            {verificationStatus === "PENDING_VERIFICATION" ? "View Submission" : "Complete Profile"}
+          </button>
+        </div>
+      )}
 
       {/* License Warning */}
       {(isExpiringSoon || isExpired) && (
@@ -165,7 +213,7 @@ export const DriverProfilePage = () => {
           <div>
             <span className="font-bold">{isExpired ? "COMMERCIAL LICENSE EXPIRED" : "LICENSE EXPIRING SOON"}</span>
             <p className="mt-0.5">
-              License #{driver.licenseNumber} expires {expiryDate.toLocaleDateString()} (
+              License #{driver.licenseNumber || "Not provided"} expires {formatDate(driver.licenseExpiry)} (
               {isExpired ? "EXPIRED" : `${daysUntilExpiry} days remaining`}). Please notify dispatch.
             </p>
           </div>
@@ -175,9 +223,9 @@ export const DriverProfilePage = () => {
       {/* Performance Scorecards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { icon: Star, bg: "bg-amber-50", color: "text-amber-500", value: driver.performanceRating || 4.9, label: "Customer Rating / 5.0", fill: true },
+          { icon: Star, bg: "bg-amber-50", color: "text-amber-500", value: ratingDisplay, label: "Customer Rating / 5.0", fill: driver.performanceRating > 0 },
           { icon: CheckCircle2, bg: "bg-emerald-50", color: "text-emerald-600", value: driver.totalDeliveries || 0, label: "Completed Trips" },
-          { icon: Shield, bg: "bg-blue-50", color: "text-blue-600", value: "96.8%", label: "On-Time SLA Delivery" },
+          { icon: Shield, bg: "bg-blue-50", color: "text-blue-600", value: slaRate, label: "Delivery Success Rate" },
         ].map(({ icon: Icon, bg, color, value, label, fill }) => (
           <div key={label} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
             <div className={`p-3 rounded-xl ${bg} ${color}`}>
@@ -269,9 +317,12 @@ export const DriverProfilePage = () => {
             <div className="space-y-3 text-xs">
               <CredRow icon={Phone} label="Mobile Phone" value={driver.phone} />
               <CredRow icon={Mail} label="Email" value={driver.email} />
-              <CredRow icon={MapPin} label="City" value={driver.city} />
-              <CredRow icon={Shield} label="Commercial License" value={driver.licenseNumber} mono />
-              <CredRow icon={Calendar} label="License Expiry" value={expiryDate.toLocaleDateString()} />
+              <CredRow icon={MapPin} label="City" value={driver.city || "Not provided"} />
+              <CredRow icon={Phone} label="Emergency Contact" value={driver.emergencyContact || "Not provided"} />
+              <CredRow icon={Shield} label="Commercial License" value={driver.licenseNumber || "Not submitted"} mono={Boolean(driver.licenseNumber)} />
+              <CredRow icon={Shield} label="License Type" value={driver.licenseType || "Not specified"} />
+              <CredRow icon={Calendar} label="License Expiry" value={formatDate(driver.licenseExpiry)} />
+              <CredRow icon={FileCheck} label="License Document" value={driver.licenseDocumentName || (driver.licenseDocumentData ? "Uploaded" : "Not uploaded")} />
             </div>
           )}
         </div>

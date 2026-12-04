@@ -9,6 +9,7 @@ import { FilterDropdown } from "../../components/FilterDropdown";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatDate } from "../../utils/formatters";
 
 export const DriverListPage = () => {
   const navigate = useNavigate();
@@ -19,6 +20,7 @@ export const DriverListPage = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [verificationFilter, setVerificationFilter] = useState("");
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const fetchDrivers = useCallback(async () => {
@@ -28,14 +30,19 @@ export const DriverListPage = () => {
         search: search || void 0,
         status: statusFilter || void 0
       });
-      setDrivers(data || []);
+      const list = data || [];
+      setDrivers(
+        verificationFilter
+          ? list.filter((d) => (d.verificationStatus || "PROFILE_INCOMPLETE") === verificationFilter)
+          : list
+      );
     } catch (err) {
       console.error(err);
       error("Failed to load drivers", "Could not retrieve driver registry.");
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, error]);
+  }, [search, statusFilter, verificationFilter, error]);
   useEffect(() => {
     fetchDrivers();
   }, [fetchDrivers]);
@@ -64,31 +71,38 @@ export const DriverListPage = () => {
       key: "licenseNumber",
       header: "License Details",
       render: (row) => {
-        const expiryDate = new Date(row.licenseExpiry);
-        const daysLeft = Math.ceil((expiryDate.getTime() - Date.now()) / (1e3 * 60 * 60 * 24));
-        const isExpiringSoon = daysLeft <= 90 && daysLeft > 0;
-        const isExpired = daysLeft <= 0;
-        return <div className="text-xs"><span className="font-mono font-semibold text-slate-700">{row.licenseNumber}</span><div className="flex items-center space-x-1 mt-0.5"><span className={`text-[10px] ${isExpired ? "text-rose-600 font-bold" : isExpiringSoon ? "text-amber-600 font-semibold" : "text-slate-400"}`}>
-                Exp: {expiryDate.toLocaleDateString()}</span>{(isExpiringSoon || isExpired) && <AlertTriangle className="w-3 h-3 text-amber-500" />}</div></div>;
+        const hasExpiry = Boolean(row.licenseExpiry && !String(row.licenseExpiry).startsWith("1970"));
+        const expiryDate = hasExpiry ? new Date(row.licenseExpiry) : null;
+        const daysLeft = expiryDate ? Math.ceil((expiryDate.getTime() - Date.now()) / (1e3 * 60 * 60 * 24)) : null;
+        const isExpiringSoon = daysLeft !== null && daysLeft <= 90 && daysLeft > 0;
+        const isExpired = daysLeft !== null && daysLeft <= 0;
+        return <div className="text-xs"><span className="font-mono font-semibold text-slate-700">{row.licenseNumber || "Not submitted"}</span><div className="flex items-center space-x-1 mt-0.5"><span className={`text-[10px] ${isExpired ? "text-rose-600 font-bold" : isExpiringSoon ? "text-amber-600 font-semibold" : "text-slate-400"}`}>
+                Exp: {formatDate(row.licenseExpiry)}</span>{(isExpiringSoon || isExpired) && <AlertTriangle className="w-3 h-3 text-amber-500" />}</div></div>;
       }
+    },
+    {
+      key: "verificationStatus",
+      header: "Verification",
+      sortable: true,
+      render: (row) => <StatusBadge status={row.verificationStatus || "PROFILE_INCOMPLETE"} />
     },
     {
       key: "city",
       header: "Base City",
       sortable: true,
-      render: (row) => <span className="text-xs text-slate-600">{row.city}</span>
+      render: (row) => <span className="text-xs text-slate-600">{row.city || "—"}</span>
     },
     {
       key: "experienceYears",
       header: "Experience",
       sortable: true,
-      render: (row) => <span className="text-xs text-slate-700 font-medium">{row.experienceYears} yrs</span>
+      render: (row) => <span className="text-xs text-slate-700 font-medium">{row.experienceYears || 0} yrs</span>
     },
     {
       key: "performanceRating",
       header: "Rating",
       sortable: true,
-      render: (row) => <div className="flex items-center space-x-1 text-xs"><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /><span className="font-bold text-slate-800">{row.performanceRating || 4.8}</span><span className="text-[10px] text-slate-400">({row.totalDeliveries || 0} trips)</span></div>
+      render: (row) => <div className="flex items-center space-x-1 text-xs"><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /><span className="font-bold text-slate-800">{row.performanceRating > 0 ? row.performanceRating.toFixed(1) : "—"}</span><span className="text-[10px] text-slate-400">({row.totalDeliveries || 0} trips)</span></div>
     },
     {
       key: "status",
@@ -126,6 +140,16 @@ export const DriverListPage = () => {
     onChange={setSearch}
     placeholder="Search by driver name, phone, license..."
     className="w-full md:w-80"
+  /><div className="flex flex-wrap items-center gap-2"><FilterDropdown
+    value={verificationFilter}
+    onChange={setVerificationFilter}
+    placeholder="All Verification States"
+    options={[
+      { label: "Pending Verification", value: "PENDING_VERIFICATION" },
+      { label: "Verified", value: "VERIFIED" },
+      { label: "Profile Incomplete", value: "PROFILE_INCOMPLETE" },
+      { label: "Rejected", value: "REJECTED" }
+    ]}
   /><FilterDropdown
     value={statusFilter}
     onChange={setStatusFilter}
@@ -137,7 +161,7 @@ export const DriverListPage = () => {
       { label: "On Leave", value: "ON_LEAVE" },
       { label: "Inactive", value: "INACTIVE" }
     ]}
-  /></div><DataTable
+  /></div></div><DataTable
     columns={columns}
     data={drivers}
     isLoading={loading}

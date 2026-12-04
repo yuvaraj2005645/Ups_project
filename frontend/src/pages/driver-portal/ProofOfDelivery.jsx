@@ -83,6 +83,10 @@ export const ProofOfDelivery = () => {
   const [submitted, setSubmitted] = useState(null);
   const [podCheckResult, setPodCheckResult] = useState(null);
   const [checkingPod, setCheckingPod] = useState(false);
+  const [gpsCoords, setGpsCoords] = useState({ lat: null, lng: null });
+  const [customerRating, setCustomerRating] = useState(0);
+  const [customerFeedback, setCustomerFeedback] = useState("");
+  const [customerFeedbackRemarks, setCustomerFeedbackRemarks] = useState("");
 
   const handleRunPodCheck = async () => {
     setCheckingPod(true);
@@ -113,8 +117,8 @@ export const ProofOfDelivery = () => {
       if (!currentDriver?.id) throw new Error("The driver profile response is missing an ID.");
 
       const [assignedShipments, assignedDeliveries] = await Promise.all([
-        shipmentService.getByDriverId(currentDriver.id),
-        deliveryService.getByDriverId(currentDriver.id),
+        driverService.getMyShipments(),
+        driverService.getMyDeliveries(),
       ]);
       if (!Array.isArray(assignedShipments) || !Array.isArray(assignedDeliveries)) {
         throw new Error("The shipment or delivery API returned an invalid response.");
@@ -122,26 +126,25 @@ export const ProofOfDelivery = () => {
 
       const shipmentsById = Object.fromEntries(assignedShipments.map((shipment) => [shipment.id, shipment]));
       const enrichedDeliveries = assignedDeliveries.map((delivery) => {
-        const shipment = shipmentsById[delivery.shipmentId];
-        if (!delivery.id || !shipment) {
-          throw new Error(`Delivery ${delivery.id || "(unknown)"} is not linked to one of your assigned shipments.`);
-        }
-        if (delivery.driverId?.toLowerCase() !== currentDriver.id.toLowerCase()) {
-          throw new Error(`Delivery ${delivery.id} is not associated with the authenticated driver.`);
-        }
+        const shipment = shipmentsById[delivery.shipmentId] || {
+          id: delivery.shipmentId,
+          customerName: delivery.receiverName,
+          deliveryAddress: delivery.destinationAddress,
+          status: delivery.status === "OUT_FOR_DELIVERY" ? "OUT_FOR_DELIVERY" : delivery.status,
+        };
         return { ...delivery, shipment };
       });
 
       const customerIds = [...new Set(assignedShipments.map((shipment) => shipment.customerId).filter(Boolean))];
-      const customerRecords = await Promise.all(customerIds.map((id) => customerService.getById(id)));
-      if (customerRecords.some((customer) => !customer?.id)) {
-        throw new Error("A customer detail response was incomplete.");
-      }
+      const customerRecords = await Promise.all(
+        customerIds.map((id) => customerService.getById(id).catch(() => null))
+      );
+      const validCustomers = customerRecords.filter((customer) => customer?.id);
 
       const proofEligibleIds = enrichedDeliveries.filter(isEligibleForProof).map((delivery) => delivery.id);
       setDriver(currentDriver);
       setRecords(enrichedDeliveries);
-      setCustomers(Object.fromEntries(customerRecords.map((customer) => [customer.id, customer])));
+      setCustomers(Object.fromEntries(validCustomers.map((customer) => [customer.id, customer])));
       setSelectedId((previous) => (
         previous && proofEligibleIds.includes(previous) ? previous : proofEligibleIds[0] || ""
       ));
@@ -316,7 +319,7 @@ export const ProofOfDelivery = () => {
       error("Recipient required", "Enter the recipient's name before submitting.");
       return;
     }
-    if (recipientPhone.trim() && !/^\+?[0-9\s()\-]{7,20}$/.test(recipientPhone.trim())) {
+    if (recipientPhone.trim() && !/^\+?[0-9\s()-]{7,20}$/.test(recipientPhone.trim())) {
       error("Invalid phone number", "Enter a valid recipient phone number.");
       return;
     }
@@ -344,6 +347,11 @@ export const ProofOfDelivery = () => {
         signatureBase64,
         proofPhotoBase64: photoBase64 || undefined,
         remarks: remarks.trim() || undefined,
+        gpsLat: gpsCoords.lat ?? undefined,
+        gpsLng: gpsCoords.lng ?? undefined,
+        customerRating: customerRating > 0 ? customerRating : undefined,
+        customerFeedback: customerFeedback || undefined,
+        customerFeedbackRemarks: customerFeedbackRemarks.trim() || undefined,
       });
       if (!result?.id || result.id !== selectedDelivery.id || result.status !== "DELIVERED") {
         throw new Error("The proof endpoint returned an incomplete delivery confirmation.");
@@ -578,6 +586,79 @@ export const ProofOfDelivery = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-500">JPG, PNG, or WebP, up to 5 MB. Photograph submission is optional.</p>
+              </section>
+
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">Delivery Location & Customer Feedback</h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator.geolocation) {
+                        error("GPS Unavailable", "Browser geolocation is unavailable.");
+                        return;
+                      }
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setGpsCoords({
+                            lat: Number(pos.coords.latitude.toFixed(6)),
+                            lng: Number(pos.coords.longitude.toFixed(6)),
+                          });
+                          success("GPS Attached", "Delivery coordinates recorded.");
+                        },
+                        () => error("GPS Error", "Could not detect current location.")
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    {gpsCoords.lat != null ? `GPS: ${gpsCoords.lat}, ${gpsCoords.lng}` : "Capture GPS Stamp"}
+                  </button>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Customer Experience Rating (optional)">
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setCustomerRating(star === customerRating ? 0 : star)}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                            star <= customerRating
+                              ? "border-amber-400 bg-amber-50 text-amber-700"
+                              : "border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100"
+                          }`}
+                        >
+                          {star}★
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field label="Feedback Summary">
+                    <select
+                      value={customerFeedback}
+                      onChange={(e) => setCustomerFeedback(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    >
+                      <option value="">Select (optional)</option>
+                      <option value="ON_TIME_COURTEOUS">On Time & Courteous</option>
+                      <option value="GOOD_PACKAGING">Intact Packaging</option>
+                      <option value="DELAY_NOTED">Delay Noted by Customer</option>
+                      <option value="DAMAGE_REPORTED">Package Damage Reported</option>
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Customer Feedback Remarks">
+                  <input
+                    type="text"
+                    maxLength={250}
+                    value={customerFeedbackRemarks}
+                    onChange={(e) => setCustomerFeedbackRemarks(e.target.value)}
+                    placeholder="Optional recipient remarks on delivery experience"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                </Field>
               </section>
 
               <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -123,6 +123,7 @@ public class AuthServiceTest {
         LoginRequest req = new LoginRequest("test@fleetops.com", "Password@123");
 
         when(userRepository.findByEmailIgnoreCase("test@fleetops.com")).thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches("Password@123", activeUser.getPassword())).thenReturn(true);
 
         BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> authService.login(req));
         assertTrue(ex.getMessage().contains("Account is disabled"));
@@ -142,7 +143,7 @@ public class AuthServiceTest {
         BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> authService.register(req));
         assertEquals("Admin registration is not permitted.", ex.getMessage());
         verify(userRepository, never()).save(any());
-        verify(emailService, never()).sendWelcomeEmailAsync(any());
+        verify(emailService, never()).sendRegistrationPendingEmailAsync(any());
     }
 
     @Test
@@ -161,11 +162,11 @@ public class AuthServiceTest {
         BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> authService.register(req));
         assertEquals("An account with this email already exists. Please sign in or reset your password.", ex.getMessage());
         verify(userRepository, never()).save(any());
-        verify(emailService, never()).sendWelcomeEmailAsync(any());
+        verify(emailService, never()).sendRegistrationPendingEmailAsync(any());
     }
 
     @Test
-    @DisplayName("Registration: Dispatcher registration succeeds with BCrypt hashing and triggers welcome email")
+    @DisplayName("Registration: Dispatcher registration succeeds as PENDING with BCrypt hashing and triggers pending email")
     void registerDispatcherSuccess() {
         RegisterRequest req = RegisterRequest.builder()
                 .name("New Dispatcher")
@@ -184,10 +185,11 @@ public class AuthServiceTest {
                 .name("New Dispatcher")
                 .email("dispatcher.new@fleetops.com")
                 .role(Role.DISPATCHER)
-                .active(true)
+                .approvalStatus(UserApprovalStatus.PENDING)
+                .active(false)
                 .build();
         when(userService.toDTO(any(User.class))).thenReturn(mockDto);
-        when(emailService.sendWelcomeEmailAsync(any(UserDTO.class)))
+        when(emailService.sendRegistrationPendingEmailAsync(any(UserDTO.class)))
                 .thenReturn(CompletableFuture.completedFuture(EmailDispatchResult.sent()));
 
         UserDTO result = authService.register(req);
@@ -195,10 +197,12 @@ public class AuthServiceTest {
         assertNotNull(result);
         assertEquals("New Dispatcher", result.getName());
         assertEquals(Role.DISPATCHER, result.getRole());
+        assertEquals(UserApprovalStatus.PENDING, result.getApprovalStatus());
+        assertFalse(result.isActive());
         assertEquals(Boolean.TRUE, result.getConfirmationEmailSent());
         assertEquals("SENT", result.getConfirmationEmailStatus());
         verify(userRepository).save(any(User.class));
-        verify(emailService).sendWelcomeEmailAsync(any(UserDTO.class));
+        verify(emailService).sendRegistrationPendingEmailAsync(any(UserDTO.class));
     }
 
     @Test
@@ -222,16 +226,19 @@ public class AuthServiceTest {
                 .name("New Driver")
                 .email("driver.new@fleetops.com")
                 .role(Role.DRIVER)
-                .active(true)
+                .approvalStatus(UserApprovalStatus.PENDING)
+                .active(false)
                 .build();
         when(userService.toDTO(any(User.class))).thenReturn(mockDto);
-        when(emailService.sendWelcomeEmailAsync(any(UserDTO.class)))
+        when(emailService.sendRegistrationPendingEmailAsync(any(UserDTO.class)))
                 .thenReturn(CompletableFuture.completedFuture(EmailDispatchResult.unavailable()));
 
         UserDTO result = authService.register(req);
 
         assertNotNull(result);
         assertEquals(Role.DRIVER, result.getRole());
+        assertEquals(UserApprovalStatus.PENDING, result.getApprovalStatus());
+        assertFalse(result.isActive());
         assertEquals(Boolean.FALSE, result.getConfirmationEmailSent());
         assertEquals("UNAVAILABLE", result.getConfirmationEmailStatus());
         verify(userRepository).save(any(User.class));
@@ -251,7 +258,7 @@ public class AuthServiceTest {
 
         assertThrows(BusinessRuleException.class, () -> authService.register(req));
         verify(userRepository, never()).save(any());
-        verify(emailService, never()).sendWelcomeEmailAsync(any());
+        verify(emailService, never()).sendRegistrationPendingEmailAsync(any());
     }
 
     @Test

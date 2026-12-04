@@ -28,12 +28,14 @@ public class ShipmentController {
     private final DriverService driverService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<List<Shipment>>> getAllShipments(
             @RequestParam(required = false) ShipmentStatus status,
             @RequestParam(required = false) String driverId,
             @RequestParam(required = false) String vehicleId,
             @RequestParam(required = false) String customerId,
             @RequestParam(required = false) ShipmentPriority priority,
+            @RequestParam(required = false) String search,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
         if (isDriver(userDetails)) {
@@ -43,11 +45,20 @@ public class ShipmentController {
             }
             driverId = ownDriverId;
         }
-        List<Shipment> shipments = shipmentService.getAll(status, driverId, vehicleId, customerId, priority);
+        String q = search != null ? search.trim().toLowerCase() : "";
+        List<Shipment> shipments = shipmentService.getAll(status, driverId, vehicleId, customerId, priority).stream()
+                .filter(s -> q.isEmpty()
+                        || (s.getId() != null && s.getId().toLowerCase().contains(q))
+                        || (s.getCustomerName() != null && s.getCustomerName().toLowerCase().contains(q))
+                        || (s.getPackageDescription() != null && s.getPackageDescription().toLowerCase().contains(q))
+                        || (s.getPickupAddress() != null && s.getPickupAddress().toLowerCase().contains(q))
+                        || (s.getDeliveryAddress() != null && s.getDeliveryAddress().toLowerCase().contains(q)))
+                .toList();
         return ResponseEntity.ok(ApiResponse.ok(shipments));
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<Shipment>> getShipmentById(
             @PathVariable String id,
             @AuthenticationPrincipal UserDetails userDetails
@@ -79,6 +90,7 @@ public class ShipmentController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<Shipment>> updateShipmentStatus(
             @PathVariable String id,
             @Valid @RequestBody UpdateShipmentStatusRequest request,
@@ -92,6 +104,7 @@ public class ShipmentController {
     }
 
     @GetMapping("/{id}/history")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<List<ShipmentHistory>>> getShipmentHistory(
             @PathVariable String id,
             @AuthenticationPrincipal UserDetails userDetails

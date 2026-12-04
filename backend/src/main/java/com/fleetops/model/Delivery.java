@@ -51,4 +51,21 @@ public class Delivery {
     private LocalDateTime createdAt;
     @Column(name="failure_reason")
     private String failureReason;
+    @Column(name="gps_lat")
+    private Double gpsLat;
+    @Column(name="gps_lng")
+    private Double gpsLng;
+    @Column(name="customer_rating")
+    private Integer customerRating;
+    @Column(name="customer_feedback")
+    private String customerFeedback;
+    @Column(name="customer_feedback_remarks")
+    private String customerFeedbackRemarks;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
+
+    @Transient
+    private String customerName;
 }

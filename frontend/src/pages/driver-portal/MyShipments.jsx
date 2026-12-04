@@ -48,9 +48,11 @@ export const MyShipments = () => {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await driverService.getMe();
+      const [d, list] = await Promise.all([
+        driverService.getMe(),
+        driverService.getMyShipments(),
+      ]);
       setDriver(d);
-      const list = await driverService.getDriverShipments(d.id);
       setShipments(list || []);
     } catch (err) {
       error("Error", err.response?.data?.message || "Failed to load shipments.");
@@ -294,15 +296,25 @@ export const MyShipments = () => {
               {/* Two-col info grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <InfoRow icon={User} label="Customer" value={selectedShipment.customerName} />
+                <InfoRow
+                  icon={Truck}
+                  label="Customer Phone"
+                  value={selectedShipment.customerPhone ? (
+                    <a href={`tel:${selectedShipment.customerPhone}`} className="text-blue-600 hover:underline">
+                      {selectedShipment.customerPhone}
+                    </a>
+                  ) : "—"}
+                />
                 <InfoRow icon={Calendar} label="Expected Delivery" value={formatDate(selectedShipment.expectedDeliveryDate)} />
+                <InfoRow icon={MapPin} label="Assigned Route" value={selectedShipment.routeName || selectedShipment.routeId || "Unassigned"} />
                 <InfoRow icon={MapPin} label="Pickup Address" value={selectedShipment.pickupAddress} />
                 <InfoRow icon={MapPin} label="Delivery Address" value={selectedShipment.deliveryAddress} />
                 <InfoRow icon={FileText} label="Package" value={selectedShipment.packageDescription} />
                 <InfoRow icon={Weight} label="Weight / Volume" value={`${formatWeight(selectedShipment.weightKg)} / ${formatVolume(selectedShipment.volumeM3)}`} />
               </div>
               {selectedShipment.notes && (
-                <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
-                  <span className="font-semibold">Notes: </span>{selectedShipment.notes}
+                <div className="p-3 bg-amber-50/70 border border-amber-200/70 rounded-xl text-xs text-amber-900">
+                  <span className="font-semibold">Delivery Instructions: </span>{selectedShipment.notes}
                 </div>
               )}
 
@@ -332,7 +344,15 @@ export const MyShipments = () => {
               </div>
 
               {/* Actions */}
-              <div className="flex items-center space-x-3 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+                {selectedShipment.status === "OUT_FOR_DELIVERY" && selectedShipment.deliveryId && (
+                  <button
+                    onClick={() => { setSelectedShipment(null); navigate(`/driver/pod/${selectedShipment.deliveryId}`); }}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors"
+                  >
+                    Submit Proof of Delivery
+                  </button>
+                )}
                 {getDriverAllowedTransitions(selectedShipment.status).length > 0 && (
                   <button
                     onClick={() => { setSelectedShipment(null); navigate("/driver/update-status"); }}

@@ -42,9 +42,8 @@ export const DeliveryListPage = () => {
     },
     {
       key: "shipmentId",
-      header: "Shipment",
-      render: (row) => <span className="font-mono text-xs text-slate-600">
-          #{row.shipmentId ? row.shipmentId.slice(-6).toUpperCase() : "N/A"}</span>
+      header: "Shipment & Customer",
+      render: (row) => <div className="text-xs"><span className="font-mono font-semibold text-slate-700">#{row.shipmentId ? row.shipmentId.slice(-6).toUpperCase() : "N/A"}</span><span className="block text-[11px] text-slate-500">{row.customerName || "Registered Client"}</span></div>
     },
     {
       key: "destinationAddress",
@@ -97,10 +96,11 @@ export const DeliveryListPage = () => {
     placeholder="All Delivery Statuses"
     options={[
       { label: "Scheduled", value: "SCHEDULED" },
+      { label: "In Transit", value: "IN_TRANSIT" },
       { label: "Out For Delivery", value: "OUT_FOR_DELIVERY" },
       { label: "Delivered", value: "DELIVERED" },
-      { label: "Failed Delivery", value: "FAILED_DELIVERY" },
-      { label: "Cancelled", value: "CANCELLED" }
+      { label: "Failed", value: "FAILED" },
+      { label: "Returned", value: "RETURNED" }
     ]}
   /></div><DataTable
     columns={columns}

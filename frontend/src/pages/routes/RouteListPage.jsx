@@ -83,6 +83,16 @@ export const RouteListPage = () => {
       }
     },
     {
+      key: "driverName",
+      header: "Driver & Vehicle",
+      render: (row) => (
+        <div className="text-xs">
+          <span className="font-medium text-slate-800 block">{row.driverName || row.driverId || "Unassigned"}</span>
+          <span className="font-mono text-[11px] text-slate-400">{row.vehicleRegistrationNumber || row.vehicleId || "No Vehicle"}</span>
+        </div>
+      )
+    },
+    {
       key: "status",
       header: "Status",
       sortable: true,

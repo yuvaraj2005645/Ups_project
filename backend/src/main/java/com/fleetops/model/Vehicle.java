@@ -45,4 +45,8 @@ public class Vehicle {
     private String lastMaintenance;
     private int year;
     private String color;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
 }

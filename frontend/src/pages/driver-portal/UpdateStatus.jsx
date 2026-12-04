@@ -139,17 +139,13 @@ export const UpdateStatus = () => {
       const customerIds = [...new Set(assigned.map((shipment) => shipment.customerId).filter(Boolean))];
       const vehicleIds = [...new Set(assigned.map((shipment) => shipment.vehicleId).filter(Boolean))];
       const [customerRecords, vehicleRecords] = await Promise.all([
-        Promise.all(customerIds.map((id) => customerService.getById(id))),
-        Promise.all(vehicleIds.map((id) => vehicleService.getById(id))),
+        Promise.all(customerIds.map((id) => customerService.getById(id).catch(() => null))),
+        Promise.all(vehicleIds.map((id) => vehicleService.getById(id).catch(() => null))),
       ]);
 
-      if (customerRecords.some((customer) => !customer?.id) || vehicleRecords.some((vehicle) => !vehicle?.id)) {
-        throw new Error("A customer or vehicle detail response was incomplete.");
-      }
-
       setShipments(assigned);
-      setCustomers(Object.fromEntries(customerRecords.map((customer) => [customer.id, customer])));
-      setVehicles(Object.fromEntries(vehicleRecords.map((vehicle) => [vehicle.id, vehicle])));
+      setCustomers(Object.fromEntries(customerRecords.filter(Boolean).map((customer) => [customer.id, customer])));
+      setVehicles(Object.fromEntries(vehicleRecords.filter(Boolean).map((vehicle) => [vehicle.id, vehicle])));
       setSelectedId((previous) => (
         previous && assigned.some((shipment) => shipment.id === previous)
           ? previous
@@ -245,29 +241,7 @@ export const UpdateStatus = () => {
   if (loadError) {
     return (
       <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
         <PageHeader />
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setVoiceModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
-          >
-            <Mic className="h-4 w-4" />
-            Voice Update
-          </button>
-          {selected && (
-            <button
-              type="button"
-              onClick={() => setExceptionModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-600 transition-colors"
-            >
-              <AlertTriangle className="h-4 w-4" />
-              Report Exception
-            </button>
-          )}
-        </div>
-      </div>
         <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
           <AlertCircle className="mx-auto mb-3 h-10 w-10 text-rose-500" />
           <h3 className="font-semibold text-slate-900">Shipment data could not be loaded</h3>

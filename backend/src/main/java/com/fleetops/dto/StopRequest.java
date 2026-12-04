@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 @Builder
 public class StopRequest {
     private int sequence;
+    private Integer sequenceOrder;
     private String address;
     private String city;
     private double lat;
@@ -20,4 +21,10 @@ public class StopRequest {
     private String estimatedArrival;
     private StopStatus status;
     private String notes;
+
+    public int effectiveSequence(int fallbackIndex) {
+        if (sequence > 0) return sequence;
+        if (sequenceOrder != null && sequenceOrder > 0) return sequenceOrder;
+        return fallbackIndex;
+    }
 }

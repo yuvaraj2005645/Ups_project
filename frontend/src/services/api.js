@@ -1,14 +1,26 @@
 import axios from "axios";
+
+const getStoredToken = () =>
+  localStorage.getItem("fleetops_token") || sessionStorage.getItem("fleetops_token");
+
+const clearStoredSession = () => {
+  localStorage.removeItem("fleetops_token");
+  localStorage.removeItem("fleetops_user");
+  sessionStorage.removeItem("fleetops_token");
+  sessionStorage.removeItem("fleetops_user");
+};
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:8080/api",
   headers: {
     "Content-Type": "application/json"
   }
 });
+
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("fleetops_token");
-    if (token && config.headers) {
+    const token = getStoredToken();
+    if (token && token !== "null" && token !== "undefined" && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -17,12 +29,12 @@ api.interceptors.request.use(
     return Promise.reject(error);
   }
 );
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem("fleetops_token");
-      localStorage.removeItem("fleetops_user");
+      clearStoredSession();
       if (window.location.pathname !== "/login") {
         window.location.href = "/login";
       }
@@ -30,4 +42,5 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
 export default api;

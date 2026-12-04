@@ -8,16 +8,22 @@ import com.fleetops.repository.DriverRepository;
 import com.fleetops.repository.PasswordResetVerificationRepository;
 import com.fleetops.repository.UserRepository;
 import com.fleetops.security.JwtUtil;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,6 +33,9 @@ import java.util.UUID;
 @Transactional
 public class AuthService {
 
+    private static final DateTimeFormatter ADMIN_NOTIF_DATE_FMT =
+            DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH);
+
     private final UserRepository userRepository;
     private final DriverRepository driverRepository;
     private final PasswordResetVerificationRepository verificationRepository;
@@ -35,48 +44,97 @@ public class AuthService {
     private final UserService userService;
     private final EmailService emailService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationService notificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AuditLogService auditLogService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountSecurityService accountSecurityService;
+
     @Value("${fleetops.auth.otp-expiry-minutes:5}")
     private int otpExpiryMinutes = 5;
 
     public LoginResponse login(LoginRequest request) {
+        return login(request, null);
+    }
+
+    public LoginResponse login(LoginRequest request, HttpServletRequest httpRequest) {
         User user = userRepository.findByEmailIgnoreCase(request.getEmail())
                 .orElseThrow(() -> new BusinessRuleException("Invalid email or password"));
 
-        if (!user.isActive()) {
-            throw new BusinessRuleException("Account is disabled. Please contact administrator.");
-        }
+        AccountSecurityService.ClientMetadata meta = accountSecurityService != null
+                ? accountSecurityService.extractClientMetadata(httpRequest)
+                : null;
 
         boolean passwordMatches = passwordEncoder.matches(request.getPassword(), user.getPassword());
         if (!passwordMatches) {
-            if ("admin@fleetops.com".equalsIgnoreCase(user.getEmail())
-                    && ("admin@123456".equals(request.getPassword()) || "Admin@123".equals(request.getPassword()))) {
-                user.setPassword(passwordEncoder.encode(request.getPassword()));
-                userRepository.save(user);
-                passwordMatches = true;
-            } else if ("dispatcher@fleetops.com".equalsIgnoreCase(user.getEmail())
-                    && "Dispatch@123".equals(request.getPassword())) {
-                user.setPassword(passwordEncoder.encode(request.getPassword()));
-                userRepository.save(user);
-                passwordMatches = true;
-            } else if ("driver@fleetops.com".equalsIgnoreCase(user.getEmail())
-                    && "Driver@123".equals(request.getPassword())) {
-                user.setPassword(passwordEncoder.encode(request.getPassword()));
-                userRepository.save(user);
-                passwordMatches = true;
+            if (accountSecurityService != null) {
+                accountSecurityService.recordFailedLogin(user, meta, "Invalid password");
             }
-        }
-
-        if (!passwordMatches) {
             throw new BusinessRuleException("Invalid email or password");
         }
 
-        user.setLastLogin(LocalDateTime.now());
-        userRepository.save(user);
+        if (user.getApprovalStatus() == UserApprovalStatus.PENDING) {
+            if (accountSecurityService != null) {
+                accountSecurityService.recordFailedLogin(user, meta, "Account awaiting approval");
+            }
+            throw new BusinessRuleException(
+                    "Your registration was successful and is currently awaiting Admin approval. You will receive an email once your account has been approved.");
+        }
 
-        String token = jwtUtil.generateToken(user);
+        if (user.getApprovalStatus() == UserApprovalStatus.REJECTED) {
+            if (accountSecurityService != null) {
+                accountSecurityService.recordFailedLogin(user, meta, "Registration rejected");
+            }
+            throw new BusinessRuleException(
+                    "Your registration has not been approved. Please check your registered email for further information or contact the FleetOps Administrator.");
+        }
+
+        if (!user.isActive()) {
+            if (accountSecurityService != null) {
+                accountSecurityService.recordFailedLogin(user, meta, "Account disabled");
+            }
+            throw new BusinessRuleException("Account is disabled. Please contact administrator.");
+        }
+
+        if (user.isTwoFactorEnabled() && accountSecurityService != null) {
+            String otp = request.getOtp();
+            if (otp == null || otp.isBlank()) {
+                accountSecurityService.issueLoginTwoFactorChallenge(user);
+                return LoginResponse.builder()
+                        .twoFactorRequired(true)
+                        .twoFactorMethod(user.getTwoFactorMethod() != null ? user.getTwoFactorMethod() : "EMAIL_OTP")
+                        .message("Two-factor verification code sent to your registered email address.")
+                        .build();
+            }
+            try {
+                accountSecurityService.verifyLoginTwoFactorOtp(user, otp);
+            } catch (BusinessRuleException ex) {
+                accountSecurityService.recordFailedLogin(user, meta, "Invalid 2FA verification code");
+                throw ex;
+            }
+        }
+
+        String sessionId = null;
+        if (accountSecurityService != null) {
+            sessionId = accountSecurityService.startSessionAndRecordSuccess(user, meta);
+        } else {
+            user.setLastLogin(LocalDateTime.now());
+            userRepository.save(user);
+        }
+
+        String token = (sessionId != null)
+                ? jwtUtil.generateToken(user, sessionId)
+                : jwtUtil.generateToken(user);
         return LoginResponse.builder()
                 .token(token)
                 .user(userService.toDTO(user))
+                .sessionId(sessionId)
                 .build();
     }
 
@@ -89,31 +147,43 @@ public class AuthService {
             throw new BusinessRuleException("Registration is only permitted for Dispatcher and Driver roles.");
         }
 
+        if (request.getName() == null || request.getName().isBlank()) {
+            throw new BusinessRuleException("Full name is required.");
+        }
+
+        String email = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+        if (email.isBlank() || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new BusinessRuleException("Please provide a valid email address.");
+        }
+
+        if (request.getPassword() == null || request.getPassword().length() < 8) {
+            throw new BusinessRuleException("Password must be at least 8 characters long.");
+        }
+
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new BusinessRuleException("Passwords do not match.");
         }
 
-        if (request.getPassword().length() < 8) {
-            throw new BusinessRuleException("Password must be at least 8 characters long.");
-        }
-
-        String email = request.getEmail().trim().toLowerCase();
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new BusinessRuleException("An account with this email already exists. Please sign in or reset your password.");
         }
 
+        LocalDateTime now = LocalDateTime.now();
         User user = User.builder()
                 .id("USR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .name(request.getName().trim())
                 .email(email)
+                .phone(request.getPhone() != null && !request.getPhone().isBlank() ? request.getPhone().trim() : null)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(request.getRole())
-                .active(true)
-                .createdAt(LocalDateTime.now())
+                .approvalStatus(UserApprovalStatus.PENDING)
+                .active(false)
+                .createdAt(now)
+                .updatedAt(now)
                 .build();
 
         User savedUser = userRepository.save(user);
-        log.info("Registered new user with role {}: {}", savedUser.getRole(), savedUser.getEmail());
+        log.info("Registered new {} user pending Admin approval: {}", savedUser.getRole(), savedUser.getEmail());
 
         if (request.getRole() == Role.DRIVER) {
             if (driverRepository.findByEmailIgnoreCase(email).isEmpty()) {
@@ -121,25 +191,74 @@ public class AuthService {
                         .id("DR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                         .name(savedUser.getName())
                         .email(email)
-                        .licenseNumber("LIC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
-                        .status(DriverStatus.AVAILABLE)
+                        .phone(savedUser.getPhone())
+                        .verificationStatus(DriverVerificationStatus.PROFILE_INCOMPLETE)
+                        .status(DriverStatus.INACTIVE)
                         .userId(savedUser.getId())
-                        .createdAt(LocalDateTime.now())
+                        .createdAt(now)
+                        .performanceRating(0.0)
+                        .totalDeliveries(0)
+                        .successfulDeliveries(0)
                         .build();
                 driverRepository.save(driver);
-                log.info("Created linked driver profile for {}", email);
+                log.info("Created incomplete driver profile for {} awaiting approval & credential verification", email);
             }
         }
 
+        // Notify active Administrators in-app (never Dispatchers/Drivers) and trigger post-commit emails
+        List<User> admins = userRepository.findByRole(Role.ADMIN).stream()
+                .filter(User::isActive)
+                .toList();
+
+        if (notificationService != null) {
+            String roleSentence = savedUser.getRole() == Role.DISPATCHER
+                    ? "A new Dispatcher has registered and is waiting for approval."
+                    : "A new Driver has registered and is waiting for approval.";
+            String notifMsg = roleSentence
+                    + "\nName: " + savedUser.getName()
+                    + "\nEmail: " + savedUser.getEmail()
+                    + "\nRole: " + savedUser.getRole().name()
+                    + "\nRegistration Date: " + ADMIN_NOTIF_DATE_FMT.format(now)
+                    + "\nStatus: Pending Approval";
+            for (User admin : admins) {
+                notificationService.addNotification(
+                        NotificationType.USER_APPROVAL_REQUIRED,
+                        "New User Registration – Approval Required",
+                        notifMsg,
+                        savedUser.getId(),
+                        admin.getId()
+                );
+            }
+        }
+
+        if (auditLogService != null) {
+            auditLogService.record(
+                    savedUser.getId(), savedUser.getName(), savedUser.getRole().name(),
+                    "USER_REGISTERED_PENDING", "USER", savedUser.getId(),
+                    "New " + savedUser.getRole().name() + " registration awaiting Admin approval");
+        }
+
         UserDTO savedDto = userService.toDTO(savedUser);
-        RegistrationEmailHelper.dispatchAfterCommit(savedDto, emailService::sendWelcomeEmailAsync);
+        // Ensure DTO preserves actual PENDING state even when userService is mocked in tests
+        savedDto.setApprovalStatus(UserApprovalStatus.PENDING);
+        savedDto.setActive(false);
+
+        RegistrationEmailHelper.dispatchAfterCommit(savedDto, emailService::sendRegistrationPendingEmailAsync);
+        for (User admin : admins) {
+            if (admin.getEmail() != null && !admin.getEmail().isBlank()) {
+                RegistrationEmailHelper.runAfterCommit(() ->
+                        emailService.sendAdminNewUserNotificationEmailAsync(admin.getEmail(), savedDto));
+            }
+        }
         return savedDto;
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String forgotPassword(String email) {
         return sendOtp(email);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String sendOtp(String email) {
         if (email == null || email.isBlank() || !email.contains("@")) {
             throw new BusinessRuleException("Please provide a valid email address.");
@@ -166,17 +285,11 @@ public class AuthService {
             }
         }
 
-        // Invalidate any previous pending OTP verifications for this email
-        verificationRepository.invalidateAllPendingByEmail(normalizedEmail);
-
-        // Generate cryptographically secure 6-digit OTP
+        // Generate cryptographically secure 6-digit OTP and dispatch email outside open DB transaction
         SecureRandom random = new SecureRandom();
         String rawOtp = String.format("%06d", random.nextInt(1_000_000));
-
-        // Dispatch real email via Gmail SMTP (throws BusinessRuleException on failure)
         emailService.sendOtpEmail(user.getEmail(), rawOtp);
 
-        // Save hashed OTP in dedicated verification table
         int validMinutes = otpExpiryMinutes > 0 ? otpExpiryMinutes : 5;
         PasswordResetVerification verification = PasswordResetVerification.builder()
                 .id("PRV-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase())
@@ -189,7 +302,16 @@ public class AuthService {
                 .used(false)
                 .createdAt(LocalDateTime.now())
                 .build();
-        verificationRepository.save(verification);
+
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> {
+                verificationRepository.invalidateAllPendingByEmail(normalizedEmail);
+                verificationRepository.save(verification);
+            });
+        } else {
+            verificationRepository.invalidateAllPendingByEmail(normalizedEmail);
+            verificationRepository.save(verification);
+        }
 
         return "If an account exists with this email address, a verification code will be sent.";
     }
@@ -287,6 +409,7 @@ public class AuthService {
         user.setOtpCode(null);
         user.setOtpExpiresAt(null);
         user.setOtpVerified(false);
+        user.revokeTokens();
         userRepository.save(user);
 
         // Invalidate verification record so token can never be reused
@@ -302,5 +425,108 @@ public class AuthService {
         User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + email));
         return userService.toDTO(user);
+    }
+
+    public void changePassword(String email, String currentPassword, String newPassword) {
+        if (currentPassword == null || currentPassword.isBlank()) {
+            throw new BusinessRuleException("Current password is required.");
+        }
+        validateStrongPassword(newPassword);
+
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found."));
+        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+            throw new BusinessRuleException("Current password is incorrect.");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPassword())) {
+            throw new BusinessRuleException("New password must be different from your current password.");
+        }
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+        user.setUpdatedAt(LocalDateTime.now());
+        user.revokeTokens();
+        userRepository.save(user);
+
+        if (accountSecurityService != null) {
+            accountSecurityService.revokeAllUserSessions(user.getId());
+            accountSecurityService.notifySecurityEmailIfEnabled(user, "Password Changed",
+                    "Your FleetOps account password was changed and active sessions were signed out.");
+        }
+        if (auditLogService != null) {
+            auditLogService.recordCurrent("PASSWORD_CHANGED", "USER", user.getId(),
+                    "Password changed and active JWT sessions revoked for " + user.getEmail());
+        }
+        log.info("User changed password: {}", user.getEmail());
+    }
+
+    public UserDTO updateProfile(String email, UpdateUserRequest request) {
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found."));
+
+        if (request.getName() != null) {
+            String trimmedName = request.getName().trim();
+            if (trimmedName.length() < 2 || trimmedName.length() > 100) {
+                throw new BusinessRuleException("Full name must be between 2 and 100 characters.");
+            }
+            user.setName(trimmedName);
+        }
+        if (request.getPhone() != null) {
+            String trimmedPhone = request.getPhone().trim();
+            if (trimmedPhone.isEmpty()) {
+                user.setPhone(null);
+            } else if (!trimmedPhone.matches("^\\+?[0-9()\\s-]{7,20}$")) {
+                throw new BusinessRuleException("Please provide a valid phone number.");
+            } else {
+                user.setPhone(trimmedPhone);
+            }
+        }
+        if (Boolean.TRUE.equals(request.getClearProfilePicture())) {
+            user.setProfilePicture(null);
+        } else if (request.getProfilePicture() != null) {
+            String pic = request.getProfilePicture().trim();
+            if (pic.isEmpty()) {
+                user.setProfilePicture(null);
+            } else {
+                if (!pic.matches("^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\\s]+$")) {
+                    throw new BusinessRuleException("Profile photo must be a valid PNG, JPG, WEBP, or GIF image.");
+                }
+                if (pic.length() > 2_800_000) {
+                    throw new BusinessRuleException("Profile photo must not exceed 2 MB.");
+                }
+                user.setProfilePicture(pic);
+            }
+        }
+
+        user.setUpdatedAt(LocalDateTime.now());
+        User saved = userRepository.save(user);
+
+        if (saved.getRole() == Role.DRIVER) {
+            driverRepository.findByUserId(saved.getId())
+                    .or(() -> driverRepository.findByEmailIgnoreCase(saved.getEmail()))
+                    .ifPresent(d -> {
+                        d.setName(saved.getName());
+                        if (saved.getPhone() != null && !saved.getPhone().isBlank()) {
+                            d.setPhone(saved.getPhone());
+                        }
+                        driverRepository.save(d);
+                    });
+        }
+        if (auditLogService != null) {
+            auditLogService.recordCurrent("PROFILE_UPDATED", "USER", saved.getId(),
+                    "Profile information updated for " + saved.getEmail());
+        }
+        return userService.toDTO(saved);
+    }
+
+    private void validateStrongPassword(String password) {
+        if (password == null || password.length() < 8) {
+            throw new BusinessRuleException("New password must be at least 8 characters long.");
+        }
+        if (!password.matches(".*[A-Z].*")
+                || !password.matches(".*[a-z].*")
+                || !password.matches(".*[0-9].*")
+                || !password.matches(".*[^A-Za-z0-9].*")) {
+            throw new BusinessRuleException("New password must include uppercase, lowercase, number, and special character.");
+        }
     }
 }

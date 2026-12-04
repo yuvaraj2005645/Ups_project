@@ -6,20 +6,26 @@ export const useNotifications = (pollIntervalMs = 3e4) => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
-  const fetchNotifications = useCallback(async () => {
+  const [error, setError] = useState(null);
+  const fetchNotifications = useCallback(async (showLoading = false) => {
     if (!isAuthenticated) return;
+    if (showLoading) setLoading(true);
     try {
       const data = await notificationService.getAll();
       setNotifications(data);
       const count = data.filter((n) => !n.read).length;
       setUnreadCount(count);
+      setError(null);
     } catch (err) {
+      setError(err.response?.data?.message || err.message || "Failed to load notifications");
+    } finally {
+      if (showLoading) setLoading(false);
     }
   }, [isAuthenticated]);
   useEffect(() => {
     if (!isAuthenticated) return;
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, pollIntervalMs);
+    fetchNotifications(true);
+    const interval = setInterval(() => fetchNotifications(false), pollIntervalMs);
     return () => clearInterval(interval);
   }, [fetchNotifications, isAuthenticated, pollIntervalMs]);
   const markAsRead = async (id) => {
@@ -46,7 +52,8 @@ export const useNotifications = (pollIntervalMs = 3e4) => {
     notifications,
     unreadCount,
     loading,
-    refresh: fetchNotifications,
+    error,
+    refresh: () => fetchNotifications(true),
     markAsRead,
     markAllAsRead
   };

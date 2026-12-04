@@ -38,6 +38,16 @@ export const DriverProofOfDeliveryPage = () => {
     };
     fetchDelivery();
   }, [id, error]);
+  const getCanvasCoords = (e, canvas) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width ? canvas.width / rect.width : 1;
+    const scaleY = rect.height ? canvas.height / rect.height : 1;
+    const point = "touches" in e && e.touches?.length ? e.touches[0] : e;
+    return {
+      x: (point.clientX - rect.left) * scaleX,
+      y: (point.clientY - rect.top) * scaleY
+    };
+  };
   const startDrawing = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -45,9 +55,7 @@ export const DriverProofOfDeliveryPage = () => {
     if (!ctx) return;
     setIsDrawing(true);
     setHasSignature(true);
-    const rect = canvas.getBoundingClientRect();
-    const x = "touches" in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = "touches" in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
+    const { x, y } = getCanvasCoords(e, canvas);
     ctx.beginPath();
     ctx.moveTo(x, y);
   };
@@ -57,9 +65,7 @@ export const DriverProofOfDeliveryPage = () => {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = "touches" in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = "touches" in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
+    const { x, y } = getCanvasCoords(e, canvas);
     ctx.lineWidth = 2.5;
     ctx.lineCap = "round";
     ctx.strokeStyle = "#1E293B";
@@ -90,6 +96,10 @@ export const DriverProofOfDeliveryPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!id) return;
+    if (delivery?.status !== "OUT_FOR_DELIVERY") {
+      error("Invalid Delivery Status", "Proof of delivery can only be submitted when status is Out For Delivery.");
+      return;
+    }
     if (!recipientName.trim()) {
       error("Recipient Required", "Please enter the name of the recipient.");
       return;
@@ -135,7 +145,11 @@ export const DriverProofOfDeliveryPage = () => {
   }<div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2 text-xs"><div className="flex items-center justify-between"><span className="font-bold text-primary font-mono text-sm">
             #{delivery.id.slice(-6).toUpperCase()}</span><span className="font-semibold text-slate-500">{delivery.scheduledDate}</span></div><p className="font-semibold text-slate-800">{delivery.destinationAddress}</p><p className="text-slate-400">{delivery.destinationCity}</p></div>{
     /* Form Card */
-  }<form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"><div><label className="block text-xs font-bold text-slate-700 mb-1.5">
+  }{delivery.status !== "OUT_FOR_DELIVERY" && (
+    <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
+      This delivery is currently <strong>{delivery.status}</strong>. Electronic Proof of Delivery can only be submitted while the delivery is <strong>OUT_FOR_DELIVERY</strong>.
+    </div>
+  )}<form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"><div><label className="block text-xs font-bold text-slate-700 mb-1.5">
             Recipient Name <span className="text-rose-500">*</span></label><input
     type="text"
     required
@@ -184,7 +198,7 @@ export const DriverProofOfDeliveryPage = () => {
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
   /></div><button
     type="submit"
-    disabled={isSubmitting}
+    disabled={isSubmitting || delivery.status !== "OUT_FOR_DELIVERY"}
     className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
   >{isSubmitting ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><CheckCircle2 className="w-4 h-4" /><span>Submit e-POD & Mark Delivered</span></>}</button></form></div>;
 };

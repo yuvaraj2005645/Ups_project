@@ -146,7 +146,7 @@ export const ShipmentListPage = () => {
         className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
       ><Eye className="w-4 h-4" /></button><button
-        onClick={() => navigate(`/shipments/${row.id}/tracking`)}
+        onClick={() => navigate(`/shipments/${row.id}/track`)}
         className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
         title="Track Route & History"
       ><Navigation className="w-4 h-4" /></button>{isAdmin && <button

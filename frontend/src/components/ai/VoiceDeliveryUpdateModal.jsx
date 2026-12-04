@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Mic, MicOff, CheckCircle2, AlertCircle, RefreshCw, X, ArrowRight, ShieldCheck } from "lucide-react";
 import { aiService } from "../../services/aiService";
 import { useToast } from "../Toast";
@@ -14,15 +14,34 @@ export const VoiceDeliveryUpdateModal = ({ isOpen, onClose, onUpdateConfirmed, d
   const [confirming, setConfirming] = useState(false);
   const [manualInput, setManualInput] = useState("");
   const [speechSupported, setSpeechSupported] = useState(true);
+  const recognitionRef = useRef(null);
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setSpeechSupported(false);
     }
+    return () => {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch {
+        // Ignore teardown errors
+      }
+      recognitionRef.current = null;
+    };
   }, []);
 
   if (!isOpen) return null;
+
+  const stopListening = () => {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // Ignore stop errors
+    }
+    recognitionRef.current = null;
+    setIsListening(false);
+  };
 
   const handleStartListening = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -32,7 +51,9 @@ export const VoiceDeliveryUpdateModal = ({ isOpen, onClose, onUpdateConfirmed, d
     }
 
     try {
+      recognitionRef.current?.stop?.();
       const recognition = new SpeechRecognition();
+      recognitionRef.current = recognition;
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.lang = "en-US";
@@ -46,22 +67,26 @@ export const VoiceDeliveryUpdateModal = ({ isOpen, onClose, onUpdateConfirmed, d
         setSpeechText(transcript);
         setManualInput(transcript);
         setIsListening(false);
+        recognitionRef.current = null;
         // Automatically trigger AI parse
         handleParse(transcript);
       };
 
       recognition.onerror = (event) => {
         setIsListening(false);
+        recognitionRef.current = null;
         toastError("Microphone input error: " + (event.error || "Could not capture voice"));
       };
 
       recognition.onend = () => {
         setIsListening(false);
+        recognitionRef.current = null;
       };
 
       recognition.start();
     } catch (err) {
       setIsListening(false);
+      recognitionRef.current = null;
       toastError("Failed to access microphone: " + err.message);
     }
   };
@@ -112,7 +137,7 @@ export const VoiceDeliveryUpdateModal = ({ isOpen, onClose, onUpdateConfirmed, d
   };
 
   const handleClose = () => {
-    setIsListening(false);
+    stopListening();
     setSpeechText("");
     setManualInput("");
     setParseResult(null);
@@ -151,7 +176,7 @@ export const VoiceDeliveryUpdateModal = ({ isOpen, onClose, onUpdateConfirmed, d
           {/* Microphone interaction button */}
           <div className="flex flex-col items-center justify-center p-6 bg-slate-50 border border-slate-200 rounded-3xl text-center space-y-3">
             <button
-              onClick={isListening ? () => setIsListening(false) : handleStartListening}
+              onClick={isListening ? stopListening : handleStartListening}
               className={`w-20 h-20 rounded-full flex items-center justify-center text-white transition-all shadow-lg ${
                 isListening
                   ? "bg-red-500 animate-pulse scale-110 shadow-red-500/40"

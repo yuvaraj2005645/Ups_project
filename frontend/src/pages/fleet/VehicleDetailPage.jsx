@@ -81,7 +81,7 @@ export const VehicleDetailPage = () => {
     onClick={() => navigate("/fleet")}
     className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
   ><ArrowLeft className="w-5 h-5" /></button><div><div className="flex items-center space-x-3"><h2 className="text-xl font-bold text-slate-900 tracking-tight">{vehicle.registrationNumber}</h2><StatusBadge status={vehicle.status} type="vehicle" /></div><p className="text-xs text-slate-500 mt-0.5">{vehicle.manufacturer} {vehicle.model} ({vehicle.year}) &bull; {vehicle.type?.replace("_", " ")}</p></div></div><div className="flex items-center space-x-2.5"><button
-    onClick={() => navigate(`/fleet/allocate?vehicleId=${vehicle.id}`)}
+    onClick={() => navigate(`/fleet/allocation?vehicleId=${vehicle.id}`)}
     className="inline-flex items-center px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold hover:bg-indigo-100 transition-colors"
   ><Cpu className="w-4 h-4 mr-1.5" />
             Allocate Load

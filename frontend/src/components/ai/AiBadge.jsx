@@ -23,12 +23,12 @@ export const AiBadge = ({
       <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
       <span>{displayLabel}</span>
       {isProto && (
-        <span className="text-[9px] uppercase tracking-wider bg-amber-200/70 text-amber-900 px-1 py-0.2 rounded font-bold">
+        <span className="text-[9px] uppercase tracking-wider bg-amber-200/70 text-amber-900 px-1 py-0.5 rounded font-bold">
           Rule-based
         </span>
       )}
       {executionMode === "EXTERNAL_LLM" && (
-        <span className="text-[9px] uppercase tracking-wider bg-emerald-100 text-emerald-800 px-1 py-0.2 rounded font-bold">
+        <span className="text-[9px] uppercase tracking-wider bg-emerald-100 text-emerald-800 px-1 py-0.5 rounded font-bold">
           LLM
         </span>
       )}

@@ -1,4 +1,5 @@
 import api from "./api";
+import { emitOpsSync } from "../utils/opsSync";
 
 export const routeService = {
   getAll: async (params) => {
@@ -11,14 +12,17 @@ export const routeService = {
   },
   create: async (data) => {
     const res = await api.post("/routes", data);
+    emitOpsSync("ROUTE_CREATED", res.data.data?.id);
     return res.data.data;
   },
   update: async (id, data) => {
     const res = await api.put(`/routes/${id}`, data);
+    emitOpsSync("ROUTE_UPDATED", id);
     return res.data.data;
   },
   delete: async (id) => {
     await api.delete(`/routes/${id}`);
+    emitOpsSync("ROUTE_DELETED", id);
   },
   optimize: async (payload) => {
     const res = await api.post("/routes/optimize", payload);
@@ -26,10 +30,17 @@ export const routeService = {
   },
   assign: async (routeId, payload) => {
     const res = await api.post(`/routes/${routeId}/assign`, payload);
+    emitOpsSync("ROUTE_ASSIGNED", routeId);
     return res.data.data;
   },
   updateStatus: async (id, status) => {
     const res = await api.patch(`/routes/${id}/status`, { status });
+    emitOpsSync("ROUTE_STATUS_UPDATED", id);
+    return res.data.data;
+  },
+  updateStopStatus: async (routeId, sequence, status) => {
+    const res = await api.patch(`/routes/${routeId}/stops/${sequence}/status`, { status });
+    emitOpsSync("ROUTE_STOP_UPDATED", routeId);
     return res.data.data;
   },
   getByDriverId: async (driverId) => {

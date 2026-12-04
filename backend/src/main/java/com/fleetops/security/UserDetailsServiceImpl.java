@@ -1,6 +1,7 @@
 package com.fleetops.security;
 
 import com.fleetops.model.User;
+import com.fleetops.model.UserApprovalStatus;
 import com.fleetops.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -27,13 +28,15 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                 new SimpleGrantedAuthority("ROLE_" + (user.getRole() != null ? user.getRole().name() : "DRIVER"))
         );
 
-        return new org.springframework.security.core.userdetails.User(
+        boolean approved = user.getApprovalStatus() == null || user.getApprovalStatus() == UserApprovalStatus.APPROVED;
+        boolean enabled = user.isActive() && approved;
+
+        return new FleetOpsUserDetails(
+                user.getId(),
                 user.getEmail(),
                 user.getPassword(),
-                user.isActive(),
-                true,
-                true,
-                true,
+                enabled,
+                user.getTokenVersion(),
                 authorities
         );
     }

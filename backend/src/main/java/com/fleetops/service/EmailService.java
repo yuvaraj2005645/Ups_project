@@ -45,6 +45,9 @@ public class EmailService {
     @Value("${fleetops.mail.from:}")
     private String mailFrom = "";
 
+    @Value("${fleetops.app.base-url:}")
+    private String appBaseUrl = "";
+
     @Value("${fleetops.app.login-url:}")
     private String loginUrl = "";
 
@@ -116,7 +119,7 @@ public class EmailService {
             return EmailDispatchResult.unavailable();
         }
 
-        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildWelcomeEmail(user, loginUrl);
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildWelcomeEmail(user, resolveLoginUrl());
 
         try {
             dispatchMultipartEmail(user.getEmail(), "FleetOps Security & Support Team", rendered);
@@ -128,6 +131,145 @@ public class EmailService {
                     user.getId(), e.getMessage());
             return EmailDispatchResult.failed();
         }
+    }
+
+    @Async("emailTaskExecutor")
+    public CompletableFuture<EmailDispatchResult> sendRegistrationPendingEmailAsync(UserDTO user) {
+        return CompletableFuture.completedFuture(sendRegistrationPendingEmail(user));
+    }
+
+    public EmailDispatchResult sendRegistrationPendingEmail(UserDTO user) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            return EmailDispatchResult.failed();
+        }
+        if (!isConfigured()) {
+            log.warn("[FleetOps Email Service] SMTP unavailable; skipping registration pending email for user ID {}.", user.getId());
+            return EmailDispatchResult.unavailable();
+        }
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildRegistrationPendingEmail(user);
+        try {
+            dispatchMultipartEmail(user.getEmail(), "FleetOps Administration Team", rendered);
+            log.info("[FleetOps Email Service] Registration pending-approval email sent for user ID {} ({}).", user.getId(), user.getRole());
+            return EmailDispatchResult.sent();
+        } catch (Exception e) {
+            log.error("[FleetOps Email Service] Failed sending registration pending email for user ID {}: {}", user.getId(), e.getMessage());
+            return EmailDispatchResult.failed();
+        }
+    }
+
+    @Async("emailTaskExecutor")
+    public CompletableFuture<EmailDispatchResult> sendAccountApprovedEmailAsync(UserDTO user) {
+        return CompletableFuture.completedFuture(sendAccountApprovedEmail(user));
+    }
+
+    public EmailDispatchResult sendAccountApprovedEmail(UserDTO user) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            return EmailDispatchResult.failed();
+        }
+        if (!isConfigured()) {
+            log.warn("[FleetOps Email Service] SMTP unavailable; skipping approval email for user ID {}.", user.getId());
+            return EmailDispatchResult.unavailable();
+        }
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAccountApprovedEmail(user, resolveLoginUrl());
+        try {
+            dispatchMultipartEmail(user.getEmail(), "FleetOps Administration Team", rendered);
+            log.info("[FleetOps Email Service] Account approval email sent for user ID {} ({}).", user.getId(), user.getRole());
+            return EmailDispatchResult.sent();
+        } catch (Exception e) {
+            log.error("[FleetOps Email Service] Failed sending approval email for user ID {}: {}", user.getId(), e.getMessage());
+            return EmailDispatchResult.failed();
+        }
+    }
+
+    @Async("emailTaskExecutor")
+    public CompletableFuture<EmailDispatchResult> sendAccountRejectedEmailAsync(UserDTO user, String reason) {
+        return CompletableFuture.completedFuture(sendAccountRejectedEmail(user, reason));
+    }
+
+    public EmailDispatchResult sendAccountRejectedEmail(UserDTO user, String reason) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            return EmailDispatchResult.failed();
+        }
+        if (!isConfigured()) {
+            log.warn("[FleetOps Email Service] SMTP unavailable; skipping rejection email for user ID {}.", user.getId());
+            return EmailDispatchResult.unavailable();
+        }
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAccountRejectedEmail(user, reason);
+        try {
+            dispatchMultipartEmail(user.getEmail(), "FleetOps Administration Team", rendered);
+            log.info("[FleetOps Email Service] Account rejection email sent for user ID {} ({}).", user.getId(), user.getRole());
+            return EmailDispatchResult.sent();
+        } catch (Exception e) {
+            log.error("[FleetOps Email Service] Failed sending rejection email for user ID {}: {}", user.getId(), e.getMessage());
+            return EmailDispatchResult.failed();
+        }
+    }
+
+    @Async("emailTaskExecutor")
+    public void sendAdminNewUserNotificationEmailAsync(String adminEmail, UserDTO newUser) {
+        if (adminEmail == null || adminEmail.isBlank() || newUser == null || !isConfigured()) {
+            return;
+        }
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAdminNewUserAlertEmail(newUser, resolveApprovalsUrl());
+        try {
+            dispatchMultipartEmail(adminEmail, "FleetOps Registration Monitor", rendered);
+            log.info("[FleetOps Email Service] Admin alert email dispatched for new user ID {}.", newUser.getId());
+        } catch (Exception e) {
+            log.warn("[FleetOps Email Service] Failed sending admin registration alert for user ID {}: {}", newUser.getId(), e.getMessage());
+        }
+    }
+
+    public void sendTwoFactorOtpEmail(String toEmail, String otp, String purposeLabel) {
+        if (!isConfigured()) {
+            log.error("[FleetOps Email Service] SMTP is disabled or credentials are not configured.");
+            throw new BusinessRuleException("Email delivery (SMTP) is not configured on the server.");
+        }
+        EmailTemplateService.RenderedEmail rendered =
+                emailTemplateService.buildTwoFactorOtpEmail(otp, otpExpiryMinutes, purposeLabel);
+        try {
+            dispatchMultipartEmail(toEmail, "FleetOps Security Team", rendered);
+            log.info("[FleetOps Email Service] Two-factor OTP verification email dispatched.");
+        } catch (Exception e) {
+            log.error("[FleetOps Email Service] Two-factor OTP dispatch error: {}", e.getMessage());
+            throw new BusinessRuleException("Unable to send verification code email right now. Please try again later.");
+        }
+    }
+
+    @Async("emailTaskExecutor")
+    public void sendSecurityAlertEmailAsync(String toEmail, String userName, String eventTitle, String eventSummary) {
+        if (toEmail == null || toEmail.isBlank() || !isConfigured()) {
+            return;
+        }
+        EmailTemplateService.RenderedEmail rendered =
+                emailTemplateService.buildSecurityAlertEmail(userName, eventTitle, eventSummary);
+        try {
+            dispatchMultipartEmail(toEmail, "FleetOps Security Alerts", rendered);
+            log.info("[FleetOps Email Service] Security alert email dispatched: {}", eventTitle);
+        } catch (Exception e) {
+            log.warn("[FleetOps Email Service] Failed sending security alert email ({}): {}", eventTitle, e.getMessage());
+        }
+    }
+
+    public String resolveLoginUrl() {
+        if (loginUrl != null && !loginUrl.isBlank()) {
+            return loginUrl.trim();
+        }
+        if (appBaseUrl != null && !appBaseUrl.isBlank()) {
+            String base = appBaseUrl.trim().replaceAll("/+$", "");
+            return base + "/login";
+        }
+        return "";
+    }
+
+    private String resolveApprovalsUrl() {
+        if (appBaseUrl != null && !appBaseUrl.isBlank()) {
+            return appBaseUrl.trim().replaceAll("/+$", "") + "/users?tab=PENDING";
+        }
+        if (loginUrl != null && !loginUrl.isBlank()) {
+            String base = loginUrl.trim().replaceAll("/login/?$", "").replaceAll("/+$", "");
+            if (!base.isBlank()) return base + "/users?tab=PENDING";
+        }
+        return "";
     }
 
     private void dispatchMultipartEmail(

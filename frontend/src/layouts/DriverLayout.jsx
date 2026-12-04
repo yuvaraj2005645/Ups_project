@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   FileCheck,
   History,
+  Bell,
   User,
   LogOut,
   Menu,
@@ -15,12 +16,14 @@ import {
   Truck
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useNotifications } from "../hooks/useNotifications";
 
 export const DriverLayout = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const { unreadCount } = useNotifications();
 
   const navItems = [
     { label: "Driver Dashboard", path: "/driver/dashboard", icon: LayoutDashboard },
@@ -30,6 +33,7 @@ export const DriverLayout = () => {
     { label: "Update Status", path: "/driver/update-status", icon: CheckCircle2 },
     { label: "Proof of Delivery", path: "/driver/pod", icon: FileCheck },
     { label: "Delivery History", path: "/driver/history", icon: History },
+    { label: "Notifications", path: "/driver/notifications", icon: Bell, badge: unreadCount },
     { label: "My Profile", path: "/driver/profile", icon: User }
   ];
 
@@ -40,6 +44,7 @@ export const DriverLayout = () => {
 
   const getPageTitle = () => {
     const path = location.pathname;
+    if (path === "/driver/complete-profile") return "Complete Driver Profile";
     const item = navItems.find((n) => n.path === path);
     return item ? item.label : "Driver Portal";
   };
@@ -94,14 +99,21 @@ export const DriverLayout = () => {
                 key={item.path}
                 to={item.path}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   isActive
                     ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/30"
                     : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive ? "text-white" : "text-slate-400"}`} />
-                <span>{item.label}</span>
+                <span className="flex items-center space-x-3">
+                  <Icon className={`w-4 h-4 ${isActive ? "text-white" : "text-slate-400"}`} />
+                  <span>{item.label}</span>
+                </span>
+                {item.badge > 0 && (
+                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                    {item.badge > 99 ? "99+" : item.badge}
+                  </span>
+                )}
               </NavLink>
             );
           })}
@@ -173,13 +185,27 @@ export const DriverLayout = () => {
             </span>
             <span className="text-sm font-medium text-slate-500">Welcome, {user?.name}</span>
           </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center space-x-2 text-xs font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+          <div className="flex items-center space-x-3">
+            <button
+              onClick={() => navigate("/driver/notifications")}
+              className="relative p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={handleLogout}
+              className="flex items-center space-x-2 text-xs font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </header>
 
         {/* Mobile page title bar */}

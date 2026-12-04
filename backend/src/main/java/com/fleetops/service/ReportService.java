@@ -160,4 +160,33 @@ public class ReportService {
                 .deliveries(list)
                 .build();
     }
+
+    public String exportShipmentsCsv(LocalDate from, LocalDate to) {
+        ShipmentReportResponse report = getShipmentReport(from, to);
+        StringBuilder sb = new StringBuilder();
+        sb.append("ID,Customer,Pickup Address,Delivery Address,Weight (kg),Volume (m3),Priority,Status,Expected Delivery,Route ID,Driver ID\n");
+        for (Shipment s : report.getShipments()) {
+            sb.append(csvCell(s.getId())).append(',')
+              .append(csvCell(s.getCustomerName())).append(',')
+              .append(csvCell(s.getPickupAddress())).append(',')
+              .append(csvCell(s.getDeliveryAddress())).append(',')
+              .append(s.getWeightKg()).append(',')
+              .append(s.getVolumeM3()).append(',')
+              .append(csvCell(s.getPriority() != null ? s.getPriority().name() : "")).append(',')
+              .append(csvCell(s.getStatus() != null ? s.getStatus().name() : "")).append(',')
+              .append(csvCell(s.getExpectedDeliveryDate() != null ? s.getExpectedDeliveryDate().toString() : "")).append(',')
+              .append(csvCell(s.getRouteId())).append(',')
+              .append(csvCell(s.getDriverId())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String csvCell(String value) {
+        if (value == null) return "\"\"";
+        String safe = value.replace("\r", " ").replace("\n", " ");
+        if (!safe.isEmpty() && ("=+-@\t\r".indexOf(safe.charAt(0)) >= 0)) {
+            safe = "'" + safe;
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
+    }
 }

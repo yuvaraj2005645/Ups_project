@@ -147,8 +147,12 @@ export const AdminLayout = () => {
         <div className="shrink-0 p-3.5 border-t border-slate-800/80 bg-slate-900/40">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-sm font-semibold text-white shrink-0">
-                {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
+              <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-sm font-semibold text-white shrink-0 overflow-hidden">
+                {user?.profilePicture ? (
+                  <img src={user.profilePicture} alt={user.name || "User"} className="w-full h-full object-cover" />
+                ) : (
+                  user?.name ? user.name.charAt(0).toUpperCase() : "U"
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-white truncate">{user?.name || "Administrator"}</p>
@@ -235,8 +239,12 @@ export const AdminLayout = () => {
                 onClick={() => setIsUserDropdownOpen(!isUserDropdownOpen)}
                 className="flex items-center space-x-2 p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
               >
-                <div className="w-8 h-8 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-bold text-xs">
-                  {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
+                <div className="w-8 h-8 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-bold text-xs overflow-hidden">
+                  {user?.profilePicture ? (
+                    <img src={user.profilePicture} alt={user.name || "User"} className="w-full h-full object-cover" />
+                  ) : (
+                    user?.name ? user.name.charAt(0).toUpperCase() : "U"
+                  )}
                 </div>
                 <div className="text-left hidden md:block">
                   <p className="text-xs font-semibold text-slate-800 leading-none">{user?.name || "Admin User"}</p>
@@ -263,13 +271,15 @@ export const AdminLayout = () => {
                       <User className="w-3.5 h-3.5 text-slate-400" />
                       <span>My Profile</span>
                     </button>
-                    <button
-                      onClick={() => { setIsUserDropdownOpen(false); navigate("/settings"); }}
-                      className="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center space-x-2"
-                    >
-                      <Settings className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Settings</span>
-                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={() => { setIsUserDropdownOpen(false); navigate("/settings"); }}
+                        className="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center space-x-2"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Settings</span>
+                      </button>
+                    )}
                     <div className="border-t border-slate-100 my-1" />
                     <button
                       onClick={() => { setIsUserDropdownOpen(false); handleLogout(); }}

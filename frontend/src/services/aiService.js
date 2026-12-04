@@ -64,28 +64,28 @@ export const aiService = {
   },
 
   // Admin AI APIs
-  getDemandForecast: async () => {
-    const res = await api.get("/ai/admin/demand-forecast");
-    return res.data?.data;
-  },
-
-  getFleetUtilization: async () => {
-    const res = await api.get("/ai/admin/fleet-utilization");
-    return res.data?.data;
-  },
-
-  getAnomalies: async () => {
-    const res = await api.get("/ai/admin/anomalies");
-    return res.data?.data;
-  },
-
   getReportSummary: async (payload = {}) => {
     const res = await api.post("/ai/admin/report-summary", payload);
     return res.data?.data;
   },
 
   askOperationsQuery: async (payload) => {
+    const res = await api.post("/ai/assistant/query", payload);
+    return res.data?.data;
+  },
+
+  askAdminQuery: async (payload) => {
     const res = await api.post("/ai/admin/query", payload);
+    return res.data?.data;
+  },
+
+  askDispatcherQuery: async (payload) => {
+    const res = await api.post("/ai/dispatcher/query", payload);
+    return res.data?.data;
+  },
+
+  askDriverQuery: async (payload) => {
+    const res = await api.post("/ai/driver/query", payload);
     return res.data?.data;
   }
 };

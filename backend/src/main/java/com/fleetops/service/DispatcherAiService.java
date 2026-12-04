@@ -9,6 +9,7 @@ import com.fleetops.model.*;
 import com.fleetops.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +35,9 @@ public class DispatcherAiService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final AiClient aiClient;
+
+    @Autowired(required = false)
+    private ShipmentHistoryRepository shipmentHistoryRepository;
 
     // ========================================================
     // A. AI Delivery Recovery Copilot
@@ -164,33 +168,42 @@ public class DispatcherAiService {
 
     public Shipment applyRecoveryAction(DeliveryRecoveryDtos.ApplyRecoveryRequest request, String dispatcherEmail) {
         Shipment shipment = shipmentService.getById(request.getShipmentId());
+        if (shipment.getStatus() == ShipmentStatus.DELIVERED
+                || shipment.getStatus() == ShipmentStatus.CANCELLED
+                || shipment.getStatus() == ShipmentStatus.RETURNED) {
+            throw new BusinessRuleException("Cannot apply recovery action to shipment with terminal status: " + shipment.getStatus());
+        }
 
         String oldDriverId = shipment.getDriverId();
         String oldVehicleId = shipment.getVehicleId();
+        ShipmentStatus oldStatus = shipment.getStatus();
 
         // Validate vehicle capacity if new vehicle requested
         if (request.getNewVehicleId() != null && !request.getNewVehicleId().isBlank()) {
-            Vehicle newVehicle = vehicleService.getById(request.getNewVehicleId());
+            boolean alreadyOnTargetVehicle = oldVehicleId != null && oldVehicleId.equalsIgnoreCase(request.getNewVehicleId());
+            Vehicle newVehicle = vehicleRepository.findByIdWithLock(request.getNewVehicleId())
+                    .orElseGet(() -> vehicleService.getById(request.getNewVehicleId()));
+
             if (newVehicle.getStatus() == VehicleStatus.UNDER_MAINTENANCE || newVehicle.getStatus() == VehicleStatus.INACTIVE) {
                 throw new BusinessRuleException("Target recovery vehicle " + newVehicle.getRegistrationNumber() + " is currently " + newVehicle.getStatus());
             }
 
-            double remainingWeight = newVehicle.getMaxWeightKg() - newVehicle.getCurrentWeightKg();
-            double remainingVol = newVehicle.getMaxVolumeM3() - newVehicle.getCurrentVolumeM3();
-            if (shipment.getWeightKg() > remainingWeight || shipment.getVolumeM3() > remainingVol) {
-                throw new BusinessRuleException("Target vehicle " + newVehicle.getRegistrationNumber() + " cannot accommodate shipment weight/volume.");
-            }
+            if (!alreadyOnTargetVehicle) {
+                double remainingWeight = newVehicle.getMaxWeightKg() - newVehicle.getCurrentWeightKg();
+                double remainingVol = newVehicle.getMaxVolumeM3() - newVehicle.getCurrentVolumeM3();
+                if (shipment.getWeightKg() > remainingWeight || shipment.getVolumeM3() > remainingVol) {
+                    throw new BusinessRuleException("Target vehicle " + newVehicle.getRegistrationNumber() + " cannot accommodate shipment weight/volume.");
+                }
 
-            // Release old vehicle if present
-            if (oldVehicleId != null && !oldVehicleId.equalsIgnoreCase(newVehicle.getId())) {
-                vehicleService.releaseShipment(oldVehicleId, shipment.getWeightKg(), shipment.getVolumeM3());
-            }
+                if (oldVehicleId != null && !oldVehicleId.isBlank()) {
+                    vehicleService.releaseShipment(oldVehicleId, shipment.getWeightKg(), shipment.getVolumeM3());
+                }
 
-            // Add load to new vehicle
-            newVehicle.setCurrentWeightKg(newVehicle.getCurrentWeightKg() + shipment.getWeightKg());
-            newVehicle.setCurrentVolumeM3(newVehicle.getCurrentVolumeM3() + shipment.getVolumeM3());
-            newVehicle.setStatus(VehicleStatus.ASSIGNED);
-            vehicleRepository.save(newVehicle);
+                newVehicle.setCurrentWeightKg(newVehicle.getCurrentWeightKg() + shipment.getWeightKg());
+                newVehicle.setCurrentVolumeM3(newVehicle.getCurrentVolumeM3() + shipment.getVolumeM3());
+                newVehicle.setStatus(VehicleStatus.ASSIGNED);
+                vehicleRepository.save(newVehicle);
+            }
             shipment.setVehicleId(newVehicle.getId());
         }
 
@@ -210,10 +223,21 @@ public class DispatcherAiService {
             shipment.setDriverId(newDriver.getId());
         }
 
-        // Return status to ASSIGNED or IN_TRANSIT
         shipment.setStatus(ShipmentStatus.ASSIGNED);
         shipment.setUpdatedAt(LocalDateTime.now());
         shipmentRepository.save(shipment);
+
+        if (shipmentHistoryRepository != null && oldStatus != ShipmentStatus.ASSIGNED) {
+            shipmentHistoryRepository.save(ShipmentHistory.builder()
+                    .id("SH-HIST-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                    .shipmentId(shipment.getId())
+                    .fromStatus(oldStatus)
+                    .toStatus(ShipmentStatus.ASSIGNED)
+                    .remarks("AI Recovery plan applied by " + dispatcherEmail)
+                    .updatedBy(dispatcherEmail)
+                    .timestamp(LocalDateTime.now())
+                    .build());
+        }
 
         auditLogService.recordCurrent(
                 "APPLY_AI_RECOVERY",

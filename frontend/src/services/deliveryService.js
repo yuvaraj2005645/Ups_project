@@ -1,4 +1,5 @@
 import api from "./api";
+import { emitOpsSync } from "../utils/opsSync";
 
 export const deliveryService = {
   getAll: async (params) => {
@@ -11,10 +12,12 @@ export const deliveryService = {
   },
   create: async (data) => {
     const res = await api.post("/deliveries", data);
+    emitOpsSync("DELIVERY_CREATED", res.data.data?.id);
     return res.data.data;
   },
   update: async (id, data) => {
     const res = await api.put(`/deliveries/${id}`, data);
+    emitOpsSync("DELIVERY_UPDATED", id);
     return res.data.data;
   },
   updateStatus: async (id, status, remarks, failureReason) => {
@@ -23,16 +26,17 @@ export const deliveryService = {
       remarks,
       failureReason
     });
+    emitOpsSync("DELIVERY_STATUS_UPDATED", id);
     return res.data.data;
   },
-  // Submit proof of delivery — field names match the backend ProofOfDeliveryRequest DTO
   submitProof: async (id, proofData) => {
-    // proofData: { receiverName, signatureBase64, proofPhotoBase64, remarks }
     const res = await api.post(`/deliveries/${id}/proof`, proofData);
+    emitOpsSync("POD_SUBMITTED", id);
     return res.data.data;
   },
   reassign: async (id, exceptionData) => {
     const res = await api.post(`/deliveries/${id}/reassign`, exceptionData);
+    emitOpsSync("DELIVERY_REASSIGNED", id);
     return res.data.data;
   },
   getByDriverId: async (driverId) => {

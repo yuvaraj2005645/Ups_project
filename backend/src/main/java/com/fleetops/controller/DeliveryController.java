@@ -4,6 +4,7 @@ import com.fleetops.dto.ApiResponse;
 import com.fleetops.dto.CreateDeliveryRequest;
 import com.fleetops.dto.ProofOfDeliveryRequest;
 import com.fleetops.dto.ReassignDeliveryRequest;
+import com.fleetops.dto.UpdateDeliveryRequest;
 import com.fleetops.dto.UpdateDeliveryStatusRequest;
 import com.fleetops.model.Delivery;
 import com.fleetops.model.Driver;
@@ -29,9 +30,12 @@ public class DeliveryController {
     private final DriverService driverService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<List<Delivery>>> getAllDeliveries(
             @RequestParam(required = false) String driverId,
             @RequestParam(required = false) String shipmentId,
+            @RequestParam(required = false) com.fleetops.model.DeliveryStatus status,
+            @RequestParam(required = false) String search,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
         if (isDriver(userDetails)) {
@@ -41,11 +45,22 @@ public class DeliveryController {
             }
             driverId = ownDriverId;
         }
-        List<Delivery> deliveries = deliveryService.getAll(driverId, shipmentId);
+        String q = search != null ? search.trim().toLowerCase() : "";
+        List<Delivery> deliveries = deliveryService.getAll(driverId, shipmentId).stream()
+                .filter(d -> status == null || d.getStatus() == status)
+                .filter(d -> q.isEmpty()
+                        || (d.getId() != null && d.getId().toLowerCase().contains(q))
+                        || (d.getShipmentId() != null && d.getShipmentId().toLowerCase().contains(q))
+                        || (d.getCustomerName() != null && d.getCustomerName().toLowerCase().contains(q))
+                        || (d.getReceiverName() != null && d.getReceiverName().toLowerCase().contains(q))
+                        || (d.getDestinationAddress() != null && d.getDestinationAddress().toLowerCase().contains(q))
+                        || (d.getDestinationCity() != null && d.getDestinationCity().toLowerCase().contains(q)))
+                .toList();
         return ResponseEntity.ok(ApiResponse.ok(deliveries));
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<Delivery>> getDeliveryById(
             @PathVariable String id,
             @AuthenticationPrincipal UserDetails userDetails
@@ -62,7 +77,18 @@ public class DeliveryController {
         return ResponseEntity.ok(ApiResponse.ok("Delivery created successfully", created));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<Delivery>> updateDelivery(
+            @PathVariable String id,
+            @Valid @RequestBody UpdateDeliveryRequest request
+    ) {
+        Delivery updated = deliveryService.update(id, request);
+        return ResponseEntity.ok(ApiResponse.ok("Delivery updated successfully", updated));
+    }
+
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<Delivery>> updateDeliveryStatus(
             @PathVariable String id,
             @Valid @RequestBody UpdateDeliveryStatusRequest request,
@@ -75,6 +101,7 @@ public class DeliveryController {
     }
 
     @PostMapping("/{id}/proof")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'DRIVER')")
     public ResponseEntity<ApiResponse<Delivery>> submitProof(
             @PathVariable String id,
             @Valid @RequestBody ProofOfDeliveryRequest request,

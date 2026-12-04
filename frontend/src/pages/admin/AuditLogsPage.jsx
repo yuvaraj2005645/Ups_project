@@ -175,7 +175,7 @@ export const AuditLogsPage = () => {
           placeholder="Search by details, actor, ID..."
           className="w-full md:w-80"
         />
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <FilterDropdown
             value={entityFilter}
             onChange={setEntityFilter}
@@ -185,7 +185,29 @@ export const AuditLogsPage = () => {
               { label: "Vehicles", value: "VEHICLE" },
               { label: "Routes", value: "ROUTE" },
               { label: "Deliveries", value: "DELIVERY" },
-              { label: "Users", value: "USER" }
+              { label: "Drivers", value: "DRIVER" },
+              { label: "Users", value: "USER" },
+              { label: "Breakdowns", value: "BREAKDOWN" },
+              { label: "Inspections", value: "INSPECTION" },
+              { label: "Settings", value: "SETTINGS" }
+            ]}
+          />
+          <FilterDropdown
+            value={actionFilter}
+            onChange={setActionFilter}
+            placeholder="All Actions"
+            options={[
+              { label: "Shipment Created", value: "SHIPMENT_CREATED" },
+              { label: "Shipment Assigned", value: "SHIPMENT_RESOURCES_ASSIGNED" },
+              { label: "Shipment Status", value: "SHIPMENT_STATUS_UPDATED" },
+              { label: "Route Created", value: "ROUTE_CREATED" },
+              { label: "Route Dispatched", value: "ROUTE_DISPATCHED" },
+              { label: "POD Submitted", value: "POD_SUBMITTED" },
+              { label: "Capacity Allocated", value: "VEHICLE_CAPACITY_ALLOCATED" },
+              { label: "User Approved", value: "USER_APPROVED" },
+              { label: "User Role Updated", value: "USER_ROLE_UPDATED" },
+              { label: "Breakdown Reported", value: "BREAKDOWN_REPORTED" },
+              { label: "Settings Updated", value: "SETTINGS_UPDATED" }
             ]}
           />
         </div>

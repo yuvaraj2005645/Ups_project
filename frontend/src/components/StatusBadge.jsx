@@ -11,6 +11,11 @@ export const StatusBadge = ({
     case "COMPLETED":
     case "ACTIVE":
     case "SUCCESS":
+    case "VERIFIED":
+    case "APPROVED":
+    case "PASS":
+    case "PASSED":
+    case "RESOLVED":
       style = "bg-emerald-50 text-emerald-700 border-emerald-200";
       break;
     case "SCHEDULED":
@@ -22,6 +27,9 @@ export const StatusBadge = ({
     case "IN_TRANSIT":
     case "ON_DELIVERY":
     case "HIGH":
+    case "PENDING_VERIFICATION":
+    case "NEEDS_ATTENTION":
+    case "ACKNOWLEDGED":
       style = "bg-amber-50 text-amber-700 border-amber-200";
       break;
     case "OUT_FOR_DELIVERY":
@@ -34,6 +42,8 @@ export const StatusBadge = ({
     case "FAILED_DELIVERY":
     case "URGENT":
     case "DANGER":
+    case "REJECTED":
+    case "OPEN":
       style = "bg-rose-50 text-rose-700 border-rose-200";
       break;
     case "RETURNED":
@@ -41,6 +51,7 @@ export const StatusBadge = ({
       style = "bg-purple-50 text-purple-700 border-purple-200";
       break;
     case "PENDING":
+    case "PROFILE_INCOMPLETE":
     case "CANCELLED":
     case "INACTIVE":
     case "LOW":

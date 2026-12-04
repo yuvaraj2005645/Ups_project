@@ -21,4 +21,9 @@ public class ProofOfDeliveryRequest {
     @NotBlank(message = "Signature is required")
     private String signatureBase64;
     private String remarks;
+    private Double gpsLat;
+    private Double gpsLng;
+    private Integer customerRating;
+    private String customerFeedback;
+    private String customerFeedbackRemarks;
 }

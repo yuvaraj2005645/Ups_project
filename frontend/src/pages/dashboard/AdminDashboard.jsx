@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, useLayoutEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Package,
@@ -16,7 +16,11 @@ import {
   Wrench,
   UserCheck,
   Sparkles,
-  MessageSquare
+  RefreshCw,
+  Activity,
+  ShieldAlert,
+  Radio,
+  Star
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -36,274 +40,910 @@ import {
 import { dashboardService } from "../../services/dashboardService";
 import { vehicleService } from "../../services/vehicleService";
 import { driverService } from "../../services/driverService";
+import { useAuth } from "../../contexts/AuthContext";
 import { StatCard } from "../../components/StatCard";
 import { StatusBadge } from "../../components/StatusBadge";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { ReportSummaryCard } from "../../components/ai/ReportSummaryCard";
 import { DispatcherWorkloadSummaryCard } from "../../components/ai/DispatcherWorkloadSummaryCard";
-import { DemandForecastCard } from "../../components/ai/DemandForecastCard";
-import { FleetUtilizationInsightsCard } from "../../components/ai/FleetUtilizationInsightsCard";
-import { AnomalyDetectionCard } from "../../components/ai/AnomalyDetectionCard";
 import { OperationsAssistantModal } from "../../components/ai/OperationsAssistantModal";
-const PIE_COLORS = ["#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#64748B"];
+import { InteractiveChartCard } from "../../components/analytics/InteractiveChartCard";
+import { ExpandedChartView } from "../../components/analytics/ExpandedChartView";
+import { PIE_COLORS } from "../../components/analytics/chartRegistry";
+import { subscribeOpsSync } from "../../utils/opsSync";
+
+const DEFAULT_OVERVIEW = {
+  totalShipments: 0,
+  activeShipments: 0,
+  deliveredShipments: 0,
+  delayedShipments: 0,
+  allTimeTotalShipments: 0,
+  allTimeActiveShipments: 0,
+  allTimeDeliveredShipments: 0,
+  allTimeDelayedShipments: 0,
+  totalVehicles: 0,
+  availableVehicles: 0,
+  vehiclesUnderMaintenance: 0,
+  totalDrivers: 0,
+  availableDrivers: 0,
+  activeRoutes: 0,
+  completedRoutes: 0,
+  plannedRoutes: 0,
+  avgVehicleUtilization: 0,
+  avgWeightUtilizationPct: 0,
+  avgVolumeUtilizationPct: 0,
+  resolvedRangeLabel: "Today",
+  shipmentsToday: 0,
+  shipmentsInTransit: 0,
+  deliveriesCompletedToday: 0,
+  delayedDeliveries: 0,
+  periodShipments: 0,
+  periodDeliveries: 0,
+  routeOnTimeRatePct: 0,
+  pendingApprovalsCount: 0,
+  pendingDriverRegistrations: 0,
+  pendingDispatcherRegistrations: 0,
+  recentShipments: [],
+  recentDeliveries: [],
+  delayedAlerts: [],
+  recentActivity: [],
+  pendingActions: [],
+  shipmentActivityData: [],
+  shipmentStatusDistribution: {},
+  monthlyDeliveriesData: [],
+  vehicleUtilizationData: [],
+  driverPerformanceData: [],
+  routePerformanceData: []
+};
+
 export const AdminDashboard = () => {
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole("ADMIN");
   const navigate = useNavigate();
+
   const [dateRange, setDateRange] = useState("today");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [overview, setOverview] = useState(null);
   const [maintenanceVehicles, setMaintenanceVehicles] = useState([]);
   const [availableDriversList, setAvailableDriversList] = useState([]);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const fetchDashboardData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [overviewData, vehicles, drivers] = await Promise.all([
-        dashboardService.getOverview(dateRange).catch(() => null),
-        vehicleService.getAll({ status: "UNDER_MAINTENANCE" }).catch(() => []),
-        driverService.getAll({ status: "AVAILABLE" }).catch(() => [])
-      ]);
-      if (overviewData) {
-        setOverview(overviewData);
-      } else {
-        setOverview({
-          totalShipments: 0,
-          activeShipments: 0,
-          deliveredShipments: 0,
-          delayedShipments: 0,
-          totalVehicles: 0,
-          availableVehicles: 0,
-          vehiclesUnderMaintenance: 0,
-          totalDrivers: 0,
-          availableDrivers: 0,
-          activeRoutes: 0,
-          completedRoutes: 0,
-          avgVehicleUtilization: 0,
-          recentShipments: [],
-          recentDeliveries: [],
-          delayedAlerts: [],
-          shipmentStatusDistribution: [],
-          monthlyDeliveries: [],
-          vehicleUtilizationData: []
-        });
+  const [streamStatus, setStreamStatus] = useState("standby");
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [syncNonce, setSyncNonce] = useState(0);
+
+  const [selectedChartId, setSelectedChartId] = useState(null);
+  const rootRef = useRef(null);
+  const savedScrollTopRef = useRef(0);
+  const shouldRestoreScrollRef = useRef(false);
+  const syncDebounceRef = useRef(null);
+
+  const fetchDashboardData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (dateRange === "custom" && (!customFrom || !customTo)) {
+        return;
       }
-      setMaintenanceVehicles(vehicles || []);
-      setAvailableDriversList(drivers || []);
-    } catch (err) {
-      console.error("Error fetching dashboard:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [dateRange]);
+
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const rangeParams =
+          dateRange === "custom" ? { from: customFrom, to: customTo } : {};
+        const [overviewData, vehicles, drivers] = await Promise.all([
+          dashboardService.getOverview(dateRange, rangeParams).catch(() => null),
+          vehicleService.getAll({ status: "UNDER_MAINTENANCE" }).catch(() => []),
+          driverService.getAll({ status: "AVAILABLE" }).catch(() => [])
+        ]);
+
+        setOverview(overviewData || DEFAULT_OVERVIEW);
+        setMaintenanceVehicles(vehicles || []);
+        setAvailableDriversList(drivers || []);
+        setLastSyncedAt(new Date());
+      } catch (err) {
+        console.error("Error fetching dashboard:", err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [dateRange, customFrom, customTo]
+  );
+
   useEffect(() => {
     fetchDashboardData();
   }, [fetchDashboardData]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeOpsSync(
+      () => {
+        if (syncDebounceRef.current) {
+          clearTimeout(syncDebounceRef.current);
+        }
+        syncDebounceRef.current = window.setTimeout(() => {
+          setSyncNonce((prev) => prev + 1);
+          fetchDashboardData({ silent: true });
+        }, 350);
+      },
+      (status) => setStreamStatus(status)
+    );
+
+    return () => {
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+      unsubscribe();
+    };
+  }, [fetchDashboardData]);
+
+  const getScrollContainer = () => rootRef.current?.closest("main") || null;
+
+  const handleSelectChart = useCallback((chartId) => {
+    const container = getScrollContainer();
+    savedScrollTopRef.current = container ? container.scrollTop : window.scrollY;
+    setSelectedChartId(chartId);
+    requestAnimationFrame(() => {
+      const target = getScrollContainer();
+      if (target) {
+        target.scrollTop = 0;
+      } else if (typeof window.scrollTo === "function") {
+        window.scrollTo(0, 0);
+      }
+    });
+  }, []);
+
+  const handleCloseExpandedChart = useCallback(() => {
+    shouldRestoreScrollRef.current = true;
+    setSelectedChartId(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!selectedChartId && shouldRestoreScrollRef.current) {
+      shouldRestoreScrollRef.current = false;
+      requestAnimationFrame(() => {
+        const container = getScrollContainer();
+        if (container) {
+          container.scrollTop = savedScrollTopRef.current;
+        } else if (typeof window.scrollTo === "function") {
+          window.scrollTo(0, savedScrollTopRef.current);
+        }
+      });
+    }
+  }, [selectedChartId]);
+
   if (loading && !overview) {
-    return <LoadingSpinner fullPage message="Loading operational dashboard..." />;
+    return <LoadingSpinner fullPage message="Loading FleetOps live operations telemetry..." />;
   }
-  const statusPieData = overview?.shipmentStatusDistribution && overview.shipmentStatusDistribution.length > 0 ? overview.shipmentStatusDistribution : [
-    { status: "Delivered", count: overview?.deliveredShipments || 0 },
-    { status: "In Transit", count: overview?.activeShipments || 0 },
-    { status: "Delayed", count: overview?.delayedShipments || 0 },
-    { status: "Pending", count: Math.max(0, (overview?.totalShipments || 0) - ((overview?.deliveredShipments || 0) + (overview?.activeShipments || 0))) }
+
+  const rawDist = overview?.shipmentStatusDistribution;
+  const statusPieData = Array.isArray(rawDist)
+    ? rawDist
+    : rawDist && typeof rawDist === "object"
+    ? Object.entries(rawDist)
+        .filter(([, count]) => Number(count) > 0)
+        .map(([status, count]) => ({ status: status.replaceAll("_", " "), count: Number(count) }))
+    : [];
+
+  const shipmentActivityData = Array.isArray(overview?.shipmentActivityData)
+    ? overview.shipmentActivityData
+    : [];
+
+  const deliveryTrendsData = Array.isArray(overview?.monthlyDeliveriesData)
+    ? overview.monthlyDeliveriesData
+    : [];
+
+  const vehicleChartData = Array.isArray(overview?.vehicleUtilizationData)
+    ? overview.vehicleUtilizationData
+    : [];
+
+  const driverPerformanceData = Array.isArray(overview?.driverPerformanceData)
+    ? overview.driverPerformanceData
+    : [];
+
+  const routePerformanceData = Array.isArray(overview?.routePerformanceData)
+    ? overview.routePerformanceData
+    : [];
+
+  const recentActivity = Array.isArray(overview?.recentActivity)
+    ? overview.recentActivity
+    : [];
+
+  const pendingActions = Array.isArray(overview?.pendingActions)
+    ? overview.pendingActions
+    : [];
+
+  const topKpis = [
+    {
+      title: "Total Shipments",
+      value: overview?.allTimeTotalShipments ?? overview?.totalShipments ?? 0,
+      icon: Package,
+      color: "blue",
+      subtitle: "All registered consignments",
+      onClick: () => navigate("/shipments")
+    },
+    {
+      title: "Active Shipments",
+      value: overview?.allTimeActiveShipments ?? overview?.activeShipments ?? 0,
+      icon: TrendingUp,
+      color: "indigo",
+      subtitle: "Assigned & in transit",
+      onClick: () => navigate("/shipments")
+    },
+    {
+      title: "Delivered Shipments",
+      value: overview?.allTimeDeliveredShipments ?? overview?.deliveredShipments ?? 0,
+      icon: CheckCircle2,
+      color: "emerald",
+      subtitle: "Completed shipments",
+      onClick: () => navigate("/deliveries")
+    },
+    {
+      title: "Delayed Alerts",
+      value: overview?.allTimeDelayedShipments ?? overview?.delayedShipments ?? 0,
+      icon: AlertTriangle,
+      color: "rose",
+      subtitle: "Require attention",
+      onClick: () => navigate("/shipments")
+    },
+    {
+      title: "Total Vehicles",
+      value: overview?.totalVehicles ?? 0,
+      icon: Truck,
+      color: "slate",
+      subtitle: "Registered fleet units",
+      onClick: () => navigate("/fleet")
+    },
+    {
+      title: "Available Vehicles",
+      value: overview?.availableVehicles ?? 0,
+      icon: CheckCircle2,
+      color: "emerald",
+      subtitle: "Free & dispatch-ready",
+      onClick: () => navigate("/fleet")
+    },
+    {
+      title: "Total Drivers",
+      value: overview?.totalDrivers ?? 0,
+      icon: Users,
+      color: "blue",
+      subtitle: "Onboarded fleet drivers",
+      onClick: () => navigate("/drivers")
+    },
+    {
+      title: "Available Drivers",
+      value: overview?.availableDrivers ?? 0,
+      icon: UserCheck,
+      color: "indigo",
+      subtitle: "Ready for assignment",
+      onClick: () => navigate("/drivers")
+    },
+    {
+      title: "Active Routes",
+      value: overview?.activeRoutes ?? 0,
+      icon: Navigation,
+      color: "purple",
+      subtitle: `${overview?.plannedRoutes ?? 0} planned \u2022 ${overview?.completedRoutes ?? 0} completed`,
+      onClick: () => navigate("/routes")
+    },
+    {
+      title: "Average Fleet Capacity",
+      value: `${overview?.avgVehicleUtilization ?? 0}%`,
+      icon: Gauge,
+      color: "amber",
+      subtitle: `Wt ${overview?.avgWeightUtilizationPct ?? 0}% \u2022 Vol ${overview?.avgVolumeUtilizationPct ?? 0}%`,
+      onClick: () => navigate("/fleet")
+    }
   ];
-  const deliveryTrendsData = overview?.monthlyDeliveries && overview.monthlyDeliveries.length > 0 ? overview.monthlyDeliveries : [
-    { month: "May", count: 120 },
-    { month: "Jun", count: 180 },
-    { month: "Jul", count: 240 },
-    { month: "Aug", count: 290 },
-    { month: "Sep", count: 350 },
-    { month: "Oct", count: overview?.deliveredShipments || 410 }
-  ];
-  const vehicleChartData = overview?.vehicleUtilizationData && overview.vehicleUtilizationData.length > 0 ? overview.vehicleUtilizationData : [
-    { regNumber: "TN-01-AB-1234", utilization: 78 },
-    { regNumber: "TN-02-CD-5678", utilization: 86 },
-    { regNumber: "TN-03-EF-9012", utilization: 62 },
-    { regNumber: "TN-04-GH-3456", utilization: 92 },
-    { regNumber: "TN-05-IJ-7890", utilization: 45 }
-  ];
-  const driverPerformanceData = availableDriversList.slice(0, 5).map((d) => ({
-    name: d.name.split(" ")[0],
-    deliveries: d.totalDeliveries || 0,
-    rating: (d.performanceRating || 4.5) * 20
-    // percentage
-  }));
-  const routePerformanceData = [
-    { day: "Mon", onTime: 95, distance: 420 },
-    { day: "Tue", onTime: 92, distance: 480 },
-    { day: "Wed", onTime: 98, distance: 510 },
-    { day: "Thu", onTime: 88, distance: 460 },
-    { day: "Fri", onTime: 96, distance: 530 },
-    { day: "Sat", onTime: 94, distance: 390 },
-    { day: "Sun", onTime: 99, distance: 310 }
-  ];
-  return <div className="space-y-8">{
-    /* Header and Filter Controls */
-  }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-2xl font-bold text-slate-900 tracking-tight">Operations Overview</h2><p className="text-sm text-slate-500 mt-0.5">
-            Real-time fleet tracking, shipment progression, and route telemetry.
-          </p></div><div className="flex items-center gap-2.5 self-start sm:self-auto"><button
-            onClick={() => setAssistantOpen(true)}
-            className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-1.5"
-          ><Sparkles className="w-3.5 h-3.5" /><span>Ask AI Assistant</span></button>{
-    /* Date Filter Tabs */
-  }<div className="inline-flex bg-slate-200/70 p-1 rounded-xl text-xs font-semibold">{["today", "week", "month", "custom"].map((tab) => <button
-    key={tab}
-    onClick={() => setDateRange(tab)}
-    className={`px-3.5 py-1.5 rounded-lg capitalize transition-all ${dateRange === tab ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
-  >{tab === "today" ? "Today" : tab === "week" ? "This Week" : tab === "month" ? "This Month" : "Custom"}</button>)}</div></div></div>{
-    /* AI Executive Report Summary */
-  }<ReportSummaryCard dateRange={dateRange} />{
-    /* Dispatcher Workload Assistant Radar */
-  }<DispatcherWorkloadSummaryCard />{
-    /* 10 Stat Cards Grid */
-  }<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4"><StatCard
-    title="Total Shipments"
-    value={overview?.totalShipments ?? 0}
-    icon={Package}
-    iconBgColor="bg-blue-50"
-    iconColor="text-blue-600"
-    onClick={() => navigate("/shipments")}
-  /><StatCard
-    title="Active Shipments"
-    value={overview?.activeShipments ?? 0}
-    icon={Clock}
-    iconBgColor="bg-indigo-50"
-    iconColor="text-indigo-600"
-    onClick={() => navigate("/shipments?status=IN_TRANSIT")}
-  /><StatCard
-    title="Delivered Shipments"
-    value={overview?.deliveredShipments ?? 0}
-    icon={CheckCircle2}
-    iconBgColor="bg-emerald-50"
-    iconColor="text-emerald-600"
-    onClick={() => navigate("/shipments?status=DELIVERED")}
-  /><StatCard
-    title="Delayed Alerts"
-    value={overview?.delayedShipments ?? 0}
-    icon={AlertTriangle}
-    iconBgColor="bg-rose-50"
-    iconColor="text-rose-600"
-    onClick={() => navigate("/shipments?status=DELAYED")}
-  /><StatCard
-    title="Total Vehicles"
-    value={overview?.totalVehicles ?? 0}
-    icon={Truck}
-    iconBgColor="bg-sky-50"
-    iconColor="text-sky-600"
-    onClick={() => navigate("/fleet")}
-  /><StatCard
-    title="Available Vehicles"
-    value={overview?.availableVehicles ?? 0}
-    icon={CheckCircle2}
-    iconBgColor="bg-teal-50"
-    iconColor="text-teal-600"
-    onClick={() => navigate("/fleet?status=AVAILABLE")}
-  /><StatCard
-    title="Total Drivers"
-    value={overview?.totalDrivers ?? 0}
-    icon={Users}
-    iconBgColor="bg-purple-50"
-    iconColor="text-purple-600"
-    onClick={() => navigate("/drivers")}
-  /><StatCard
-    title="Available Drivers"
-    value={overview?.availableDrivers ?? 0}
-    icon={UserCheck}
-    iconBgColor="bg-emerald-50"
-    iconColor="text-emerald-600"
-    onClick={() => navigate("/drivers?status=AVAILABLE")}
-  /><StatCard
-    title="Active Routes"
-    value={overview?.activeRoutes ?? 0}
-    icon={Navigation}
-    iconBgColor="bg-amber-50"
-    iconColor="text-amber-600"
-    onClick={() => navigate("/routes?status=ACTIVE")}
-  /><StatCard
-    title="Avg Fleet Capacity"
-    value={`${overview?.avgVehicleUtilization ?? 0}%`}
-    icon={Gauge}
-    iconBgColor="bg-violet-50"
-    iconColor="text-violet-600"
-    onClick={() => navigate("/reports/vehicles")}
-  /></div>{
-    /* 6 Recharts Charts Grid */
-  }<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">{
-    /* 1. LineChart: Shipment Overview (Last 7 Days) */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Shipment Activity Trend</h3><p className="text-xs text-slate-500">Daily shipment dispatch and delivery volume</p></div><TrendingUp className="w-5 h-5 text-primary" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><LineChart data={routePerformanceData}><CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" /><XAxis dataKey="day" stroke="#94A3B8" fontSize={12} /><YAxis stroke="#94A3B8" fontSize={12} /><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /><Legend /><Line type="monotone" dataKey="distance" name="Shipment Volume" stroke="#2563EB" strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} /></LineChart></ResponsiveContainer></div></div>{
-    /* 2. PieChart: Shipment Status Distribution */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Shipment Status Distribution</h3><p className="text-xs text-slate-500">Breakdown by current fulfillment state</p></div><Package className="w-5 h-5 text-slate-400" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie
-    data={statusPieData}
-    cx="50%"
-    cy="50%"
-    innerRadius={60}
-    outerRadius={85}
-    paddingAngle={5}
-    dataKey="count"
-    nameKey="status"
-    label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
-  >{statusPieData.map((_, index) => <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />)}</Pie><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /></PieChart></ResponsiveContainer></div></div>{
-    /* 3. BarChart: Monthly Deliveries (Last 6 Months) */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Monthly Deliveries Completed</h3><p className="text-xs text-slate-500">Performance over the past 6 billing cycles</p></div><Calendar className="w-5 h-5 text-slate-400" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={deliveryTrendsData}><CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" /><XAxis dataKey="month" stroke="#94A3B8" fontSize={12} /><YAxis stroke="#94A3B8" fontSize={12} /><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /><Bar dataKey="count" name="Deliveries" fill="#3B82F6" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></div>{
-    /* 4. BarChart: Vehicle Capacity Utilization */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Vehicle Capacity Utilization (%)</h3><p className="text-xs text-slate-500">Active fleet weight load versus maximum capacity</p></div><Truck className="w-5 h-5 text-slate-400" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={vehicleChartData} layout="vertical"><CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" /><XAxis type="number" domain={[0, 100]} stroke="#94A3B8" fontSize={12} /><YAxis dataKey="regNumber" type="category" stroke="#94A3B8" fontSize={11} width={90} /><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /><Bar dataKey="utilization" name="Capacity %" fill="#10B981" radius={[0, 6, 6, 0]} /></BarChart></ResponsiveContainer></div></div>{
-    /* 5. BarChart: Driver Performance */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Driver Performance Metrics</h3><p className="text-xs text-slate-500">Total deliveries & rating scores</p></div><Users className="w-5 h-5 text-slate-400" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={driverPerformanceData.length > 0 ? driverPerformanceData : [{ name: "Alex", deliveries: 45 }, { name: "Priya", deliveries: 52 }, { name: "Karthik", deliveries: 38 }, { name: "Rahul", deliveries: 60 }]}><CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" /><XAxis dataKey="name" stroke="#94A3B8" fontSize={12} /><YAxis stroke="#94A3B8" fontSize={12} /><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /><Bar dataKey="deliveries" name="Deliveries" fill="#6366F1" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></div>{
-    /* 6. LineChart: Route Performance */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm"><div className="flex items-center justify-between mb-4"><div><h3 className="text-base font-bold text-slate-900">Route On-Time Performance (%)</h3><p className="text-xs text-slate-500">Route schedule adherence rate</p></div><MapPin className="w-5 h-5 text-slate-400" /></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><LineChart data={routePerformanceData}><CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" /><XAxis dataKey="day" stroke="#94A3B8" fontSize={12} /><YAxis domain={[80, 100]} stroke="#94A3B8" fontSize={12} /><Tooltip
-    contentStyle={{ backgroundColor: "#1E293B", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
-  /><Line type="monotone" dataKey="onTime" name="On-Time Rate %" stroke="#10B981" strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} /></LineChart></ResponsiveContainer></div></div></div>{
-    /* Operational Sections: Recent Shipments & Recent Deliveries */
-  }<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">{
-    /* Recent Shipments */
-  }<div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"><div className="p-5 border-b border-slate-100 flex items-center justify-between"><div><h3 className="text-base font-bold text-slate-900">Recent Shipments</h3><p className="text-xs text-slate-500">Latest orders submitted for dispatch</p></div><button
-    onClick={() => navigate("/shipments")}
-    className="text-xs font-semibold text-primary hover:text-primary-dark flex items-center space-x-1"
-  ><span>View All</span><ChevronRight className="w-3.5 h-3.5" /></button></div><div className="divide-y divide-slate-100">{overview?.recentShipments && overview.recentShipments.length > 0 ? overview.recentShipments.slice(0, 5).map((s) => <div
-    key={s.id}
-    onClick={() => navigate(`/shipments/${s.id}`)}
-    className="p-4 hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between"
-  ><div className="min-w-0 pr-4"><div className="flex items-center space-x-2"><span className="font-semibold text-sm text-slate-800">{s.customerName}</span><StatusBadge status={s.status} /></div><p className="text-xs text-slate-500 mt-1 truncate">{s.pickupAddress} &rarr; {s.deliveryAddress}</p></div><div className="text-right shrink-0"><span className="text-xs font-bold text-slate-700">{s.weightKg} kg</span><span className="block text-[11px] text-slate-400 capitalize">{s.priority?.toLowerCase()}</span></div></div>) : <div className="p-8 text-center text-xs text-slate-400">No recent shipments recorded.</div>}</div></div>{
-    /* Recent Deliveries */
-  }<div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"><div className="p-5 border-b border-slate-100 flex items-center justify-between"><div><h3 className="text-base font-bold text-slate-900">Recent Deliveries</h3><p className="text-xs text-slate-500">Driver completions and delivery confirmations</p></div><button
-    onClick={() => navigate("/deliveries")}
-    className="text-xs font-semibold text-primary hover:text-primary-dark flex items-center space-x-1"
-  ><span>View All</span><ChevronRight className="w-3.5 h-3.5" /></button></div><div className="divide-y divide-slate-100">{overview?.recentDeliveries && overview.recentDeliveries.length > 0 ? overview.recentDeliveries.slice(0, 5).map((d) => <div
-    key={d.id}
-    onClick={() => navigate(`/deliveries/${d.id}`)}
-    className="p-4 hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between"
-  ><div className="min-w-0 pr-4"><div className="flex items-center space-x-2"><span className="font-semibold text-sm text-slate-800">{d.destinationAddress}</span><StatusBadge status={d.status} /></div><p className="text-xs text-slate-500 mt-1">{d.receiverName ? `Received by: ${d.receiverName}` : `Scheduled: ${d.scheduledDate}`}</p></div><div className="text-right shrink-0"><span className="text-xs text-slate-400">{d.destinationCity}</span></div></div>) : <div className="p-8 text-center text-xs text-slate-400">No recent deliveries recorded.</div>}</div></div></div>{
-    /* Critical Status Alerts & Quick Resources */
-  }<div className="grid grid-cols-1 md:grid-cols-3 gap-6">{
-    /* Delayed Alerts */
-  }<div className="bg-white rounded-2xl border border-rose-200 shadow-sm p-5"><div className="flex items-center space-x-2.5 text-rose-600 mb-3 font-bold text-sm"><AlertTriangle className="w-5 h-5" /><span>Delayed Alerts ({overview?.delayedAlerts?.length || 0})</span></div><p className="text-xs text-slate-500 mb-4">Shipments that have exceeded estimated delivery SLA.</p><div className="space-y-2.5">{overview?.delayedAlerts && overview.delayedAlerts.length > 0 ? overview.delayedAlerts.slice(0, 3).map((a) => <div
-    key={a.id}
-    onClick={() => navigate(`/shipments/${a.id}`)}
-    className="p-3 bg-rose-50/60 rounded-xl border border-rose-100 cursor-pointer hover:bg-rose-100/50 transition-colors"
-  ><div className="flex justify-between items-center text-xs font-semibold text-rose-900"><span>{a.customerName}</span><span className="text-[10px] text-rose-600 font-bold uppercase">{a.priority}</span></div><p className="text-[11px] text-rose-700 mt-1 truncate">{a.deliveryAddress}</p></div>) : <p className="text-xs text-slate-400 italic">No delayed shipments currently flagged.</p>}</div></div>{
-    /* Vehicles Needing Maintenance */
-  }<div className="bg-white rounded-2xl border border-amber-200 shadow-sm p-5"><div className="flex items-center space-x-2.5 text-amber-600 mb-3 font-bold text-sm"><Wrench className="w-5 h-5" /><span>Under Maintenance ({maintenanceVehicles.length})</span></div><p className="text-xs text-slate-500 mb-4">Fleet assets currently offline for service or inspection.</p><div className="space-y-2.5">{maintenanceVehicles.length > 0 ? maintenanceVehicles.slice(0, 3).map((v) => <div
-    key={v.id}
-    onClick={() => navigate(`/fleet/${v.id}`)}
-    className="p-3 bg-amber-50/60 rounded-xl border border-amber-100 cursor-pointer hover:bg-amber-100/50 transition-colors"
-  ><div className="flex justify-between items-center text-xs font-semibold text-amber-900"><span>{v.registrationNumber}</span><span className="text-[10px] text-amber-700">{v.type}</span></div><p className="text-[11px] text-amber-700 mt-1">{v.manufacturer} {v.model} &bull; Due: {v.maintenanceDue || "Scheduled"}</p></div>) : <p className="text-xs text-slate-400 italic">All fleet vehicles in service.</p>}</div></div>{
-    /* Available Drivers Ready */
-  }<div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-5"><div className="flex items-center space-x-2.5 text-emerald-600 mb-3 font-bold text-sm"><UserCheck className="w-5 h-5" /><span>Available Drivers ({availableDriversList.length})</span></div><p className="text-xs text-slate-500 mb-4">Drivers ready for new route and delivery assignments.</p><div className="space-y-2.5">{availableDriversList.length > 0 ? availableDriversList.slice(0, 3).map((d) => <div
-    key={d.id}
-    onClick={() => navigate(`/drivers/${d.id}`)}
-    className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 cursor-pointer hover:bg-emerald-100/50 transition-colors"
-  ><div className="flex justify-between items-center text-xs font-semibold text-emerald-900"><span>{d.name}</span><span className="text-[10px] text-emerald-700 font-bold">★ {d.performanceRating || 4.8}</span></div><p className="text-[11px] text-emerald-700 mt-1">{d.phone} &bull; {d.city}</p></div>) : <p className="text-xs text-slate-400 italic">All drivers are currently dispatched.</p>}</div></div></div>{
-    /* AI Fleet Intelligence & Forecasting Grid */
-  }<div className="grid grid-cols-1 lg:grid-cols-2 gap-6"><DemandForecastCard /><FleetUtilizationInsightsCard /></div>{
-    /* Operational Discrepancy & Anomaly Radar */
-  }<AnomalyDetectionCard /><OperationsAssistantModal isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} /></div>;
+
+  const getSeverityBadgeStyle = (severity) => {
+    switch ((severity || "").toUpperCase()) {
+      case "CRITICAL":
+        return "bg-rose-50 border-rose-300 text-rose-900";
+      case "HIGH":
+        return "bg-rose-50 border-rose-200 text-rose-800";
+      case "WARNING":
+      case "MEDIUM":
+        return "bg-amber-50 border-amber-200 text-amber-800";
+      default:
+        return "bg-blue-50 border-blue-200 text-blue-800";
+    }
+  };
+
+  return (
+    <div ref={rootRef}>
+      {selectedChartId ? (
+        <ExpandedChartView
+          chartId={selectedChartId}
+          overview={overview}
+          availableDriversList={availableDriversList}
+          initialDateRange={dateRange}
+          onClose={handleCloseExpandedChart}
+        />
+      ) : (
+        <div className="space-y-6">
+          {/* Header & Controls */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+                    {isAdmin ? "Enterprise Operations Control Center" : "Dispatch Operations Dashboard"}
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      streamStatus === "live"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    <Radio className={`w-3 h-3 ${streamStatus === "live" ? "text-emerald-500 animate-pulse" : "text-slate-400"}`} />
+                    {streamStatus === "live" ? "Live Sync" : "Connected"}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                  Real-time telemetry across shipments, fleet capacity, routes, and fulfillment.
+                  {lastSyncedAt && (
+                    <span className="ml-2 text-slate-400">
+                      Synced {lastSyncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => fetchDashboardData({ silent: true })}
+                  disabled={refreshing}
+                  className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-60"
+                  title="Refresh live operational metrics"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-blue-600" : ""}`} />
+                  <span>Refresh</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAssistantOpen(true)}
+                  className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-500/20 transition-all flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Ask AI Assistant</span>
+                </button>
+
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold border border-slate-200/70">
+                  {[
+                    { key: "today", label: "Today" },
+                    { key: "week", label: "This Week" },
+                    { key: "month", label: "This Month" },
+                    { key: "custom", label: "Custom" }
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setDateRange(tab.key)}
+                      className={`px-3 py-1.5 rounded-lg transition-all ${
+                        dateRange === tab.key
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {dateRange === "custom" && (
+              <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs">
+                <span className="font-semibold text-slate-600 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                  Custom Range:
+                </span>
+                <label className="flex items-center gap-1.5 text-slate-600">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    aria-label="Custom start date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 text-slate-600">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    aria-label="Custom end date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* TOP 10 KPI CARDS (Strict 5-column x 2-row grid on desktop) */}
+          <section aria-label="Primary Fleet KPIs" data-testid="top-kpi-grid">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              {topKpis.map((kpi) => (
+                <div
+                  key={kpi.title}
+                  onClick={kpi.onClick}
+                  className="cursor-pointer transition-transform hover:-translate-y-0.5"
+                >
+                  <StatCard
+                    title={kpi.title}
+                    value={kpi.value}
+                    icon={kpi.icon}
+                    color={kpi.color}
+                    subtitle={kpi.subtitle}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* SECTION 1: OPERATIONS OVERVIEW */}
+          <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Operations Overview</h3>
+                <p className="text-xs text-slate-500">
+                  Live daily dispatch pulse and selected-period summary ({overview?.resolvedRangeLabel || "Today"})
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                Period: {overview?.resolvedRangeLabel || dateRange.toUpperCase()}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Shipments Today</p>
+                <p className="text-xl font-bold text-slate-900 mt-1">{overview?.shipmentsToday ?? 0}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Created today</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100">
+                <p className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">In Transit Now</p>
+                <p className="text-xl font-bold text-blue-900 mt-1">{overview?.shipmentsInTransit ?? 0}</p>
+                <p className="text-[11px] text-blue-700/80 mt-0.5">Moving / out for drop</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
+                <p className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Delivered Today</p>
+                <p className="text-xl font-bold text-emerald-900 mt-1">{overview?.deliveriesCompletedToday ?? 0}</p>
+                <p className="text-[11px] text-emerald-700/80 mt-0.5">Confirmed completions</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-100">
+                <p className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">Delayed / Failed</p>
+                <p className="text-xl font-bold text-rose-900 mt-1">{overview?.delayedDeliveries ?? 0}</p>
+                <p className="text-[11px] text-rose-700/80 mt-0.5">Active exceptions</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                <p className="text-[11px] font-semibold text-indigo-700 uppercase tracking-wider">Period Shipments</p>
+                <p className="text-xl font-bold text-indigo-900 mt-1">{overview?.periodShipments ?? overview?.totalShipments ?? 0}</p>
+                <p className="text-[11px] text-indigo-700/80 mt-0.5">Within selected window</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Period Deliveries</p>
+                <p className="text-xl font-bold text-slate-900 mt-1">{overview?.periodDeliveries ?? overview?.deliveredShipments ?? 0}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Completed in window</p>
+              </div>
+            </div>
+
+            {isAdmin && (overview?.pendingApprovalsCount ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                <div className="flex items-center gap-2.5 text-xs text-amber-900">
+                  <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    <strong>{overview.pendingApprovalsCount} user registration(s)</strong> pending review (
+                    {overview.pendingDriverRegistrations ?? 0} Drivers, {overview.pendingDispatcherRegistrations ?? 0} Dispatchers).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/users")}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                >
+                  Review Registrations
+                </button>
+              </div>
+            )}
+
+            {!isAdmin && <DispatcherWorkloadSummaryCard />}
+          </section>
+
+          {/* SECTION 2: SHIPMENT ANALYTICS */}
+          <section className="space-y-2.5">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Shipment Analytics</h3>
+              <p className="text-xs text-slate-500">Dispatch volume trajectory and lifecycle status distribution</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <InteractiveChartCard
+                chartId="shipment-activity"
+                title="Shipment Activity Trend"
+                subtitle="Daily dispatch creation, completed deliveries, and exceptions"
+                badge={`${overview?.resolvedRangeLabel || "Period"}`}
+                badgeTone="slate"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {shipmentActivityData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <LineChart data={shipmentActivityData} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="day" stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                      <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "2px" }} />
+                      <Line type="monotone" dataKey="shipments" name="Shipments" stroke="#2563EB" strokeWidth={2.25} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="delivered" name="Delivered" stroke="#10B981" strokeWidth={2.25} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="exceptions" name="Delayed / Failed" stroke="#F59E0B" strokeWidth={2} dot={{ r: 2.5 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No shipment activity available for this period.
+                  </div>
+                )}
+              </InteractiveChartCard>
+
+              <InteractiveChartCard
+                chartId="shipment-status"
+                title="Shipment Status Distribution"
+                subtitle="Current lifecycle breakdown across consignments"
+                badge={`${overview?.allTimeTotalShipments ?? overview?.totalShipments ?? 0} Total`}
+                badgeTone="blue"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {statusPieData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <PieChart>
+                      <Pie
+                        data={statusPieData}
+                        cx="50%"
+                        cy="45%"
+                        innerRadius={42}
+                        outerRadius={68}
+                        paddingAngle={3}
+                        dataKey="count"
+                        nameKey="status"
+                      >
+                        {statusPieData.map((_, index) => (
+                          <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "0px" }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No shipment status records available for this period.
+                  </div>
+                )}
+              </InteractiveChartCard>
+            </div>
+          </section>
+
+          {/* SECTION 3: FLEET & DELIVERY ANALYTICS */}
+          <section className="space-y-2.5">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Fleet &amp; Delivery Analytics</h3>
+              <p className="text-xs text-slate-500">Vehicle weight vs. volume capacity load and monthly fulfillment throughput</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <InteractiveChartCard
+                chartId="vehicle-utilization"
+                title="Vehicle Capacity Utilization"
+                subtitle="Weight (%) and Volume (%) utilization across fleet units"
+                badge={`Avg ${overview?.avgVehicleUtilization ?? 0}%`}
+                badgeTone="amber"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {vehicleChartData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <BarChart data={vehicleChartData.slice(0, 8)} barGap={4} margin={{ top: 6, right: 10, left: -14, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="regNumber" stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} />
+                      <YAxis domain={[0, 100]} stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} unit="%" />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "2px" }} />
+                      <Bar dataKey="utilizationPct" name="Weight (%)" fill="#3B82F6" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                      <Bar dataKey="volumeUtilizationPct" name="Volume (%)" fill="#06B6D4" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No fleet vehicles registered.
+                  </div>
+                )}
+              </InteractiveChartCard>
+
+              <InteractiveChartCard
+                chartId="monthly-deliveries"
+                title="Monthly Deliveries Completed"
+                subtitle="Six-month fulfilled delivery progression"
+                badge="6-Month Trend"
+                badgeTone="emerald"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {deliveryTrendsData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <BarChart data={deliveryTrendsData} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="month" stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                      <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                      />
+                      <Bar dataKey="count" name="Deliveries Completed" fill="#10B981" radius={[5, 5, 0, 0]} maxBarSize={34} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No completed deliveries logged over the past 6 months.
+                  </div>
+                )}
+              </InteractiveChartCard>
+            </div>
+          </section>
+
+          {/* SECTION 4: ROUTE & DRIVER PERFORMANCE */}
+          <section className="space-y-2.5">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Route &amp; Driver Performance</h3>
+              <p className="text-xs text-slate-500">Schedule adherence across active/completed corridors and driver fulfillment counts</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <InteractiveChartCard
+                chartId="route-performance"
+                title="Route Performance Overview"
+                subtitle={`On-time rate: ${overview?.routeOnTimeRatePct ?? 0}% \u2022 ${overview?.activeRoutes ?? 0} active \u2022 ${overview?.completedRoutes ?? 0} completed`}
+                badge={`${overview?.routeOnTimeRatePct ?? 0}% On-Time`}
+                badgeTone="indigo"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {routePerformanceData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <BarChart data={routePerformanceData.slice(0, 8)} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="routeName" stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} />
+                      <YAxis stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "2px" }} />
+                      <Bar dataKey="onTime" name="On-Time (%)" fill="#6366F1" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                      <Bar dataKey="distance" name="Distance (km)" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No route execution data available.
+                  </div>
+                )}
+              </InteractiveChartCard>
+
+              <InteractiveChartCard
+                chartId="driver-performance"
+                title="Driver Performance Breakdown"
+                subtitle="Total vs. successful deliveries per driver (ratings shown only when recorded)"
+                badge={`${overview?.totalDrivers ?? 0} Drivers`}
+                badgeTone="emerald"
+                heightClass="h-[210px]"
+                onSelect={handleSelectChart}
+              >
+                {driverPerformanceData.length > 0 ? (
+                  <div className="h-full flex flex-col justify-between gap-1.5">
+                    <div className="flex-1 min-h-0">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <BarChart data={driverPerformanceData.slice(0, 7)} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                          <XAxis dataKey="name" stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} />
+                          <YAxis stroke="#94A3B8" fontSize={10} tickLine={false} axisLine={false} allowDecimals={false} />
+                          <Tooltip
+                            contentStyle={{ backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #E2E8F0", fontSize: "12px" }}
+                          />
+                          <Bar dataKey="deliveries" name="Deliveries" fill="#3B82F6" radius={[4, 4, 0, 0]} maxBarSize={20} />
+                          <Bar dataKey="successful" name="Successful" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={20} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-100 shrink-0">
+                      {driverPerformanceData.slice(0, 3).map((d) => (
+                        <div key={d.driverId || d.name} className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 text-[11px] flex items-center justify-between gap-1">
+                          <span className="font-semibold text-slate-700 truncate">{d.fullName || d.name}</span>
+                          {Number(d.rating) > 0 ? (
+                            <span className="inline-flex items-center gap-0.5 font-bold text-amber-600 shrink-0">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                              {(Number(d.rating) > 5 ? Number(d.rating) / 20 : Number(d.rating)).toFixed(1)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 shrink-0">{d.deliveries ?? 0} trips</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    No driver fulfillment metrics recorded.
+                  </div>
+                )}
+              </InteractiveChartCard>
+            </div>
+          </section>
+
+          {/* SECTION 5 & 6: RECENT ACTIVITY + PENDING OPERATIONAL ACTIONS */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Section 5: Recent Operational Activity */}
+            <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-blue-600" />
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Recent Operational Activity</h3>
+                    <p className="text-xs text-slate-500">Latest audit events, dispatch updates, and deliveries</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/audit-logs")}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                >
+                  <span>Full Log</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px] font-semibold">
+                    <tr>
+                      <th className="px-4 py-3">Event</th>
+                      <th className="px-4 py-3">Details</th>
+                      <th className="px-4 py-3">Actor</th>
+                      <th className="px-4 py-3 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {recentActivity.length > 0 ? (
+                      recentActivity.slice(0, 8).map((item) => (
+                        <tr
+                          key={item.id}
+                          onClick={() => item.targetUrl && navigate(item.targetUrl)}
+                          className={`hover:bg-slate-50/80 transition-colors ${item.targetUrl ? "cursor-pointer" : ""}`}
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="font-mono font-bold text-blue-700 block">{item.relatedId || item.id}</span>
+                            <span className="text-[10px] font-semibold text-slate-500">{item.eventType || item.entityType}</span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 max-w-xs truncate">{item.description}</td>
+                          <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{item.actor || "System"}</td>
+                          <td className="px-4 py-3 text-right text-slate-500 whitespace-nowrap">
+                            {item.timestamp
+                              ? new Date(item.timestamp).toLocaleString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit"
+                                })
+                              : "Recent"}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
+                          No recent operational activity recorded.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Section 6: Pending Operational Actions */}
+            <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 flex flex-col justify-between gap-4">
+              <div>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-600" />
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Pending Operational Actions</h3>
+                      <p className="text-xs text-slate-500">Real-time queues requiring coordinator intervention</p>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
+                    {pendingActions.length}
+                  </span>
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  {pendingActions.length > 0 ? (
+                    pendingActions.map((action) => (
+                      <button
+                        key={action.id}
+                        type="button"
+                        onClick={() => navigate(action.targetUrl || "/shipments")}
+                        className={`w-full text-left p-3.5 rounded-xl border transition-all hover:shadow-sm flex items-start justify-between gap-3 ${getSeverityBadgeStyle(action.severity)}`}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs">{action.title}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-white/80 text-[10px] font-bold">
+                              {action.count}
+                            </span>
+                          </div>
+                          <p className="text-[11px] opacity-90">{action.description}</p>
+                        </div>
+                        <ChevronRight className="w-4 h-4 shrink-0 mt-0.5 opacity-75" />
+                      </button>
+                    ))
+                  ) : (
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>All operational queues are clear. No unassigned routes or delayed alerts pending.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Compact Quick Status Footer (Maintenance & Ready Drivers) */}
+              <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100 text-xs">
+                <button
+                  type="button"
+                  onClick={() => navigate("/fleet")}
+                  className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-left hover:bg-amber-50 transition-colors"
+                >
+                  <div className="flex items-center gap-1.5 text-amber-800 font-semibold">
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>Maintenance ({maintenanceVehicles.length})</span>
+                  </div>
+                  <p className="text-[11px] text-amber-700 mt-0.5 truncate">
+                    {maintenanceVehicles[0]?.registrationNumber || "All fleet units operational"}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/drivers")}
+                  className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-left hover:bg-emerald-50 transition-colors"
+                >
+                  <div className="flex items-center gap-1.5 text-emerald-800 font-semibold">
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>Ready Drivers ({availableDriversList.length})</span>
+                  </div>
+                  <p className="text-[11px] text-emerald-700 mt-0.5 truncate">
+                    {availableDriversList[0]?.name || "No unassigned drivers"}
+                  </p>
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* Compact AI Executive Report Summary (Admin Only) */}
+          {isAdmin && <ReportSummaryCard dateRange={dateRange} syncNonce={syncNonce} />}
+        </div>
+      )}
+
+      <OperationsAssistantModal isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} />
+    </div>
+  );
 };

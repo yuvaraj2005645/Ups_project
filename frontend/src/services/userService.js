@@ -4,6 +4,26 @@ export const userService = {
     const res = await api.get("/users", { params });
     return res.data.data;
   },
+  getPending: async () => {
+    const res = await api.get("/users/pending");
+    return res.data.data;
+  },
+  getDetails: async (id) => {
+    const res = await api.get(`/users/${id}/details`);
+    return res.data.data;
+  },
+  approve: async (id) => {
+    const res = await api.post(`/users/${id}/approve`);
+    return res.data;
+  },
+  reject: async (id, reason) => {
+    const res = await api.post(`/users/${id}/reject`, { reason });
+    return res.data;
+  },
+  resendEmail: async (id) => {
+    const res = await api.post(`/users/${id}/resend-email`);
+    return res.data;
+  },
   getById: async (id) => {
     const res = await api.get(`/users/${id}`);
     return res.data.data;
@@ -14,6 +34,10 @@ export const userService = {
   },
   update: async (id, data) => {
     const res = await api.put(`/users/${id}`, data);
+    return res.data.data;
+  },
+  updateRole: async (id, role) => {
+    const res = await api.patch(`/users/${id}/role`, { role });
     return res.data.data;
   },
   toggleStatus: async (id, active) => {

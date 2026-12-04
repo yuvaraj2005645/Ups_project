@@ -21,7 +21,7 @@ const vehicleSchema = z.object({
   ]),
   maxWeightKg: z.number().min(50, "Max weight must be at least 50 kg"),
   maxVolumeM3: z.number().min(0.5, "Max volume must be at least 0.5 m\xB3"),
-  fuelType: z.string().min(1, "Fuel type is required"),
+  fuelType: z.enum(["DIESEL", "PETROL", "CNG", "ELECTRIC"]),
   year: z.number().int().min(1990).max((/* @__PURE__ */ new Date()).getFullYear() + 1),
   color: z.string().min(1, "Color is required"),
   status: z.enum(["AVAILABLE", "ASSIGNED", "IN_TRANSIT", "UNDER_MAINTENANCE", "INACTIVE"]),
@@ -125,11 +125,10 @@ export const EditVehiclePage = () => {
     step="0.1"
     {...register("maxVolumeM3", { valueAsNumber: true })}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Fuel Type</label><input
-    type="text"
+  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Fuel Type</label><select
     {...register("fuelType")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Status</label><select
+  ><option value="DIESEL">Diesel</option><option value="PETROL">Petrol</option><option value="CNG">CNG</option><option value="ELECTRIC">Electric (EV)</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Status</label><select
     {...register("status")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
   ><option value="AVAILABLE">Available</option><option value="ASSIGNED">Assigned</option><option value="IN_TRANSIT">In Transit</option><option value="UNDER_MAINTENANCE">Under Maintenance</option><option value="INACTIVE">Inactive</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">

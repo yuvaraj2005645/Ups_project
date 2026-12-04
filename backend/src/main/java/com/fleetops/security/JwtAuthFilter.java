@@ -1,11 +1,14 @@
 package com.fleetops.security;
 
+import com.fleetops.model.UserSession;
+import com.fleetops.repository.UserSessionRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 
 @Slf4j
 @Component
@@ -23,6 +27,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
     private final UserDetailsServiceImpl userDetailsService;
+
+    @Autowired(required = false)
+    private UserSessionRepository userSessionRepository;
 
     @Override
     protected void doFilterInternal(
@@ -44,7 +51,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 String email = jwtUtil.extractEmail(jwt);
                 if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(email);
-                    if (userDetails.isEnabled()) {
+                    boolean versionValid = true;
+                    String userId = null;
+                    if (userDetails instanceof FleetOpsUserDetails fleetOpsUser) {
+                        Long claimVersion = jwtUtil.extractTokenVersion(jwt);
+                        versionValid = claimVersion != null && claimVersion == fleetOpsUser.getTokenVersion();
+                        userId = fleetOpsUser.getUserId();
+                    }
+
+                    boolean sessionValid = validateActiveSession(jwt, userId);
+
+                    if (userDetails.isEnabled() && versionValid && sessionValid) {
                         UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                                 userDetails,
                                 null,
@@ -60,5 +77,32 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean validateActiveSession(String jwt, String expectedUserId) {
+        String sessionId = jwtUtil.extractSessionId(jwt);
+        if (sessionId == null || sessionId.isBlank() || userSessionRepository == null) {
+            return true;
+        }
+        UserSession session = userSessionRepository.findByIdAndRevokedFalse(sessionId).orElse(null);
+        if (session == null) {
+            return false;
+        }
+        if (expectedUserId != null && !expectedUserId.equals(session.getUserId())) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (session.getExpiresAt() != null && session.getExpiresAt().isBefore(now)) {
+            return false;
+        }
+        if (session.getLastActivityAt() == null || session.getLastActivityAt().plusSeconds(60).isBefore(now)) {
+            session.setLastActivityAt(now);
+            try {
+                userSessionRepository.save(session);
+            } catch (Exception ex) {
+                log.debug("Could not update session lastActivityAt for {}: {}", sessionId, ex.getMessage());
+            }
+        }
+        return true;
     }
 }

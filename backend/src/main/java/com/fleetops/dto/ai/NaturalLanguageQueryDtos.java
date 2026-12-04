@@ -7,7 +7,18 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 public class NaturalLanguageQueryDtos {
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ConversationTurn {
+        private String role;
+        private String content;
+    }
 
     @Data
     @NoArgsConstructor
@@ -16,6 +27,8 @@ public class NaturalLanguageQueryDtos {
     public static class Request {
         @NotBlank(message = "Question or query is required")
         private String query;
+        private String driverId;
+        private List<ConversationTurn> history;
     }
 
     @Data
@@ -26,9 +39,11 @@ public class NaturalLanguageQueryDtos {
         private String originalQuery;
         private String answer;
         private String dataContext;
+        private String authorizedRole;
         private int supportingRecordsCount;
         private boolean supportedByData;
         private Object supportingData;
+        private List<String> suggestedFollowUps;
         private AiMetadata metadata;
     }
 }

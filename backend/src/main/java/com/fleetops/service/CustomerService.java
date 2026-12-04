@@ -5,13 +5,19 @@ import com.fleetops.dto.UpdateCustomerRequest;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.Customer;
 import com.fleetops.model.CustomerType;
+import com.fleetops.model.Shipment;
+import com.fleetops.model.ShipmentStatus;
 import com.fleetops.repository.CustomerRepository;
+import com.fleetops.repository.ShipmentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -20,13 +26,34 @@ public class CustomerService {
 
     private final CustomerRepository repository;
 
+    @Autowired(required = false)
+    private ShipmentRepository shipmentRepository;
+
     public List<Customer> getAll() {
-        return repository.findAll();
+        List<Customer> list = repository.findAll();
+        if (shipmentRepository == null || list.isEmpty()) {
+            return list;
+        }
+        Map<String, List<Shipment>> byCustomer = shipmentRepository.findAll().stream()
+                .filter(s -> s.getCustomerId() != null)
+                .collect(Collectors.groupingBy(Shipment::getCustomerId));
+        for (Customer c : list) {
+            List<Shipment> custShipments = byCustomer.getOrDefault(c.getId(), List.of());
+            c.setShipmentsCount(custShipments.size());
+            c.setCompletedShipments(custShipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count());
+        }
+        return list;
     }
 
     public Customer getById(String id) {
-        return repository.findById(id)
+        Customer customer = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found with ID: " + id));
+        if (shipmentRepository != null) {
+            List<Shipment> custShipments = shipmentRepository.findByCustomerId(id);
+            customer.setShipmentsCount(custShipments.size());
+            customer.setCompletedShipments(custShipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count());
+        }
+        return customer;
     }
 
     public Customer create(CreateCustomerRequest request) {

@@ -15,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import { driverService } from "../../services/driverService";
-import { routeService } from "../../services/routeService";
 import { useGeolocation } from "../../hooks/useGeolocation";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
@@ -47,7 +46,7 @@ function RecenterMap({ position }) {
 }
 
 export const RouteNavigation = () => {
-  const { error: showError } = useToast();
+  const { error: showError, success: showSuccess } = useToast();
   const { position, error: gpsError, loading: gpsLoading, supported, start, stop } = useGeolocation();
 
   const [route, setRoute] = useState(null);
@@ -56,26 +55,49 @@ export const RouteNavigation = () => {
   const [recenter, setRecenter] = useState(false);
   const [showAllStops, setShowAllStops] = useState(false);
   const [currentStopIdx, setCurrentStopIdx] = useState(0);
+  const [updatingStop, setUpdatingStop] = useState(false);
 
   const fetchRoute = useCallback(async () => {
     setLoading(true);
     try {
-      const driver = await driverService.getMe();
-      const routes = await routeService.getByDriverId(driver.id);
-      const active = (routes || []).find(r => r.status === "ACTIVE") || (routes || [])[0] || null;
+      const routes = await driverService.getMyRoutes();
+      const active =
+        (routes || []).find(r => r.status === "ACTIVE") ||
+        (routes || []).find(r => r.status === "PLANNED") ||
+        (routes || [])[0] ||
+        null;
       setRoute(active);
       if (active) {
         const nextIdx = (active.stops || []).findIndex(s => s.status === "PENDING" || s.status === "ARRIVED");
         setCurrentStopIdx(nextIdx >= 0 ? nextIdx : 0);
       }
     } catch (err) {
-      showError("Error", "Failed to load route data.");
+      showError("Error", err.response?.data?.message || "Failed to load route data.");
     } finally {
       setLoading(false);
     }
   }, [showError]);
 
-  useEffect(() => { fetchRoute(); }, [fetchRoute]);
+  useEffect(() => {
+    fetchRoute();
+    const onFocus = () => fetchRoute();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [fetchRoute]);
+
+  const handleStopProgress = async (stopSequence, nextStatus) => {
+    if (!route) return;
+    setUpdatingStop(true);
+    try {
+      await driverService.updateMyStopStatus(route.id, stopSequence, nextStatus);
+      showSuccess("Stop Updated", `Stop ${stopSequence} marked as ${nextStatus}.`);
+      await fetchRoute();
+    } catch (err) {
+      showError("Error", err.response?.data?.message || "Failed to update stop status.");
+    } finally {
+      setUpdatingStop(false);
+    }
+  };
 
   const handleStartNavigation = () => {
     setNavigating(true);
@@ -264,6 +286,26 @@ export const RouteNavigation = () => {
                 </span>
                 {currentStop.shipmentId && (
                   <p className="text-blue-600 font-mono text-[11px]">{currentStop.shipmentId}</p>
+                )}
+                {currentStop.status !== "COMPLETED" && (
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    {currentStop.status === "PENDING" && (
+                      <button
+                        disabled={updatingStop}
+                        onClick={() => handleStopProgress(currentStop.sequence, "ARRIVED")}
+                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                      >
+                        Mark Arrived
+                      </button>
+                    )}
+                    <button
+                      disabled={updatingStop}
+                      onClick={() => handleStopProgress(currentStop.sequence, "COMPLETED")}
+                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                    >
+                      Complete Stop
+                    </button>
+                  </div>
                 )}
               </div>
             ) : <p className="text-xs text-slate-400">All stops completed.</p>}

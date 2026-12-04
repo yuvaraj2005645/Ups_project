@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   MapPin,
   Phone,
   Navigation,
-  CheckCircle2
+  CheckCircle2,
+  RefreshCw
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { driverService } from "../../services/driverService";
@@ -19,24 +20,31 @@ export const DriverDeliveriesPage = () => {
   const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("TODAY");
-  useEffect(() => {
-    const fetchDeliveries = async () => {
-      setLoading(true);
-      try {
-        const drivers = await driverService.getAll();
-        const currentDriver = drivers.find((d) => d.email === user?.email || d.name === user?.name) || drivers[0];
-        if (currentDriver) {
-          const list = await deliveryService.getByDriverId(currentDriver.id);
-          setDeliveries(list || []);
-        }
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
+
+  const fetchDeliveries = useCallback(async () => {
+    setLoading(true);
+    try {
+      const currentDriver = await driverService.getMe();
+      if (currentDriver?.id) {
+        const list = await deliveryService.getByDriverId(currentDriver.id);
+        setDeliveries(list || []);
+      } else {
+        setDeliveries([]);
       }
-    };
+    } catch (err) {
+      error("Error", err.response?.data?.message || "Failed to load your deliveries.");
+      setDeliveries([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [error]);
+
+  useEffect(() => {
     fetchDeliveries();
-  }, [user]);
+    const onFocus = () => fetchDeliveries();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [fetchDeliveries, user]);
   const handleStartDelivery = async (id) => {
     try {
       await deliveryService.updateStatus(id, "OUT_FOR_DELIVERY");
@@ -94,12 +102,12 @@ export const DriverDeliveriesPage = () => {
     className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
   ><Navigation className="w-3.5 h-3.5 mr-1.5 text-primary" />
                     Open GPS Maps
-                  </button><a
-    href="tel:9876543210"
+                  </button>{d.receiverPhone && <a
+    href={`tel:${d.receiverPhone}`}
     className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
   ><Phone className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
                     Call Contact
-                  </a></div><div className="flex items-center space-x-2">{d.status === "SCHEDULED" && <button
+                  </a>}</div><div className="flex items-center space-x-2">{d.status === "SCHEDULED" && <button
     onClick={() => handleStartDelivery(d.id)}
     className="px-3.5 py-1.5 bg-blue-50 text-primary hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors"
   >

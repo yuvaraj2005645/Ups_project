@@ -43,7 +43,7 @@ export const AddVehiclePage = () => {
       type: "MINI_TRUCK",
       maxWeightKg: 1e3,
       maxVolumeM3: 5.5,
-      fuelType: "Diesel",
+      fuelType: "DIESEL",
       year: (/* @__PURE__ */ new Date()).getFullYear(),
       color: "White",
       status: "AVAILABLE",
@@ -109,7 +109,7 @@ export const AddVehiclePage = () => {
   />{errors.maxVolumeM3 && <p className="text-xs text-rose-500 mt-1">{errors.maxVolumeM3.message}</p>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Fuel Type</label><select
     {...register("fuelType")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  ><option value="Diesel">Diesel</option><option value="CNG">CNG</option><option value="Electric">Electric (EV)</option><option value="Petrol">Petrol</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
+  ><option value="DIESEL">Diesel</option><option value="CNG">CNG</option><option value="ELECTRIC">Electric (EV)</option><option value="PETROL">Petrol</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Manufacturing Year
               </label><input
     type="number"

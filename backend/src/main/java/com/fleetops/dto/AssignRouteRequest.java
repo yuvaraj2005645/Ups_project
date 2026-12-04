@@ -14,7 +14,6 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class AssignRouteRequest {
-    @NotBlank(message = "Route ID is required")
     private String routeId;
 
     @NotBlank(message = "Driver ID is required")

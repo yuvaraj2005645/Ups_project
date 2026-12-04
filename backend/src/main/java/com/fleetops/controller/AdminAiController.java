@@ -2,11 +2,15 @@ package com.fleetops.controller;
 
 import com.fleetops.dto.ApiResponse;
 import com.fleetops.dto.ai.*;
+import com.fleetops.model.Role;
 import com.fleetops.service.AdminAiService;
+import com.fleetops.service.OperationsAssistantService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -15,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 public class AdminAiController {
 
     private final AdminAiService adminAiService;
+    private final OperationsAssistantService operationsAssistantService;
 
     @GetMapping("/demand-forecast")
     @PreAuthorize("hasRole('ADMIN')")
@@ -50,9 +55,11 @@ public class AdminAiController {
     @PostMapping("/query")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<NaturalLanguageQueryDtos.Response>> answerQuery(
-            @Valid @RequestBody NaturalLanguageQueryDtos.Request request
+            @Valid @RequestBody NaturalLanguageQueryDtos.Request request,
+            @AuthenticationPrincipal UserDetails userDetails
     ) {
-        NaturalLanguageQueryDtos.Response response = adminAiService.answerOperationsQuery(request);
+        NaturalLanguageQueryDtos.Response response =
+                operationsAssistantService.answerAuthenticatedQuery(request, userDetails, Role.ADMIN);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 }

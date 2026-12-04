@@ -39,6 +39,20 @@ final class RegistrationEmailHelper {
         }
     }
 
+    static void runAfterCommit(Runnable action) {
+        if (action == null) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
     private static void invokeAndRecordStatus(
             UserDTO dto,
             Function<UserDTO, CompletableFuture<EmailDispatchResult>> asyncDispatcher

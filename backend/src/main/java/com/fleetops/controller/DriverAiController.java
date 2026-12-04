@@ -2,12 +2,15 @@ package com.fleetops.controller;
 
 import com.fleetops.dto.ApiResponse;
 import com.fleetops.dto.ai.*;
+import com.fleetops.model.Role;
 import com.fleetops.model.Shipment;
 import com.fleetops.service.DriverAiService;
+import com.fleetops.service.OperationsAssistantService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 public class DriverAiController {
 
     private final DriverAiService driverAiService;
+    private final OperationsAssistantService operationsAssistantService;
 
     @GetMapping("/day-plan")
     @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
@@ -25,8 +29,7 @@ public class DriverAiController {
             @RequestParam(required = false) String driverId,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        String email = userDetails != null ? userDetails.getUsername() : null;
-        DriverDayPlanResponse response = driverAiService.getDayPlan(email, driverId);
+        DriverDayPlanResponse response = driverAiService.getDayPlan(requireEmail(userDetails), driverId);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -36,8 +39,7 @@ public class DriverAiController {
             @Valid @RequestBody VoiceUpdateDtos.ParseRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        String email = userDetails != null ? userDetails.getUsername() : null;
-        VoiceUpdateDtos.ParseResponse response = driverAiService.parseVoiceUpdate(request, email);
+        VoiceUpdateDtos.ParseResponse response = driverAiService.parseVoiceUpdate(request, requireEmail(userDetails));
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -47,8 +49,7 @@ public class DriverAiController {
             @Valid @RequestBody VoiceUpdateDtos.ConfirmRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        String email = userDetails != null ? userDetails.getUsername() : null;
-        Shipment updated = driverAiService.confirmVoiceUpdate(request, email);
+        Shipment updated = driverAiService.confirmVoiceUpdate(request, requireEmail(userDetails));
         return ResponseEntity.ok(ApiResponse.ok("Delivery status successfully updated", updated));
     }
 
@@ -58,15 +59,14 @@ public class DriverAiController {
             @Valid @RequestBody ExceptionAssistantDtos.ReportRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        String email = userDetails != null ? userDetails.getUsername() : null;
-        ExceptionAssistantDtos.ReportResponse response = driverAiService.reportException(request, email);
+        ExceptionAssistantDtos.ReportResponse response = driverAiService.reportException(request, requireEmail(userDetails));
         return ResponseEntity.ok(ApiResponse.ok("Delivery exception logged and dispatch notified", response));
     }
 
     @PostMapping("/smart-pod/check")
     @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
     public ResponseEntity<ApiResponse<SmartPodDtos.CheckResponse>> checkSmartPod(
-            @RequestBody SmartPodDtos.CheckRequest request
+            @Valid @RequestBody SmartPodDtos.CheckRequest request
     ) {
         SmartPodDtos.CheckResponse response = driverAiService.checkProofOfDelivery(request);
         return ResponseEntity.ok(ApiResponse.ok(response));
@@ -78,8 +78,26 @@ public class DriverAiController {
             @RequestParam(required = false) String driverId,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        String email = userDetails != null ? userDetails.getUsername() : null;
-        DriverSafetyFatigueResponse response = driverAiService.getSafetyAndFatigueAlerts(email, driverId);
+        DriverSafetyFatigueResponse response = driverAiService.getSafetyAndFatigueAlerts(requireEmail(userDetails), driverId);
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @PostMapping("/query")
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<NaturalLanguageQueryDtos.Response>> answerQuery(
+            @Valid @RequestBody NaturalLanguageQueryDtos.Request request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        requireEmail(userDetails);
+        NaturalLanguageQueryDtos.Response response =
+                operationsAssistantService.answerAuthenticatedQuery(request, userDetails, Role.DRIVER);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    private String requireEmail(UserDetails userDetails) {
+        if (userDetails == null || userDetails.getUsername() == null || userDetails.getUsername().isBlank()) {
+            throw new AuthenticationCredentialsNotFoundException("Authentication required.");
+        }
+        return userDetails.getUsername();
     }
 }

@@ -127,4 +127,59 @@ public class EmailTemplateServiceTest {
         assertFalse(rendered.htmlBody().contains("<script>"));
         assertTrue(rendered.htmlBody().contains("&lt;script&gt;"));
     }
+
+    @Test
+    @DisplayName("Email 1 (Registration Pending) includes Amber Pending badge, Role, and login restriction")
+    void registrationPendingEmailContainsRequiredContent() {
+        UserDTO user = UserDTO.builder()
+                .name("Yuvaraj N")
+                .email("yuvaraj@example.com")
+                .role(Role.DRIVER)
+                .createdAt(LocalDateTime.of(2026, 12, 2, 10, 0))
+                .build();
+
+        EmailTemplateService.RenderedEmail rendered = templateService.buildRegistrationPendingEmail(user);
+        assertEquals("FleetOps – Registration Successful | Awaiting Admin Approval", rendered.subject());
+        assertTrue(rendered.htmlBody().contains("Pending Admin Approval"));
+        assertTrue(rendered.htmlBody().contains("#FFFBEB"));
+        assertTrue(rendered.htmlBody().contains("#142B5C"));
+        assertTrue(rendered.htmlBody().contains("Yuvaraj N"));
+        assertTrue(rendered.htmlBody().contains("yuvaraj@example.com"));
+        assertTrue(rendered.htmlBody().contains("Driver"));
+        assertTrue(rendered.textBody().contains("cannot log in to the FleetOps portal until your account is approved"));
+    }
+
+    @Test
+    @DisplayName("Email 2 (Account Approved) includes Green badge, role guidance, and Login button URL")
+    void accountApprovedEmailContainsLoginButtonAndRoleGuidance() {
+        UserDTO driver = UserDTO.builder().name("Yuvaraj N").email("yuvaraj@example.com").role(Role.DRIVER).build();
+        EmailTemplateService.RenderedEmail drvEmail = templateService.buildAccountApprovedEmail(driver, "http://localhost:5173/login");
+
+        assertEquals("FleetOps – Your Account Has Been Approved! You Can Now Log In", drvEmail.subject());
+        assertTrue(drvEmail.htmlBody().contains("#ECFDF5"));
+        assertTrue(drvEmail.htmlBody().contains("Log In to FleetOps Portal"));
+        assertTrue(drvEmail.htmlBody().contains("http://localhost:5173/login"));
+        assertTrue(drvEmail.textBody().contains("complete your Driver Profile"));
+
+        UserDTO dispatcher = UserDTO.builder().name("Priya").email("priya@example.com").role(Role.DISPATCHER).build();
+        EmailTemplateService.RenderedEmail dispEmail = templateService.buildAccountApprovedEmail(dispatcher, "http://localhost:5173/login");
+        assertTrue(dispEmail.textBody().contains("Dispatcher Portal"));
+    }
+
+    @Test
+    @DisplayName("Rejection Email & Admin Alert Email include exact headers and safe content")
+    void rejectionAndAdminAlertEmails() {
+        UserDTO driver = UserDTO.builder()
+                .name("Yuvaraj N").email("yuvaraj@example.com").role(Role.DRIVER)
+                .createdAt(LocalDateTime.of(2026, 12, 2, 10, 0)).build();
+
+        EmailTemplateService.RenderedEmail rej = templateService.buildAccountRejectedEmail(driver, "Incomplete details");
+        assertEquals("FleetOps – Registration Review Update", rej.subject());
+        assertTrue(rej.htmlBody().contains("Incomplete details"));
+
+        EmailTemplateService.RenderedEmail alert = templateService.buildAdminNewUserAlertEmail(driver, "http://localhost:5173/users?tab=PENDING");
+        assertEquals("New User Registration – Approval Required", alert.subject());
+        assertTrue(alert.textBody().contains("A new Driver has registered and is waiting for approval."));
+        assertTrue(alert.htmlBody().contains("http://localhost:5173/users?tab=PENDING"));
+    }
 }

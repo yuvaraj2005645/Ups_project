@@ -33,4 +33,10 @@ public class Warehouse {
     @Enumerated(EnumType.STRING)
     private WarehouseStatus status; // ACTIVE, INACTIVE, MAINTENANCE
     private LocalDateTime createdAt;
+
+    @Transient
+    private double availableCapacityM3;
+
+    @Transient
+    private long activeShipmentsCount;
 }
