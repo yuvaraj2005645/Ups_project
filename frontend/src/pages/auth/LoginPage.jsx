@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   Eye, EyeOff, Lock, Mail, ShieldCheck, Navigation, Truck,
   AlertCircle, ArrowRight, CheckCircle2, Package, MapPin,
-  Activity, Users, BarChart3, Clock, Shield
+  Activity, Users, BarChart3, Clock, Shield, UserRound, Phone
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../components/Toast";
+import { authService } from "../../services/authService";
 import "./LoginPage.css";
 
 /* ─────────────────────────────────────────────────────────
@@ -402,39 +403,48 @@ const RouteDots = ({ accent }) => (
 ───────────────────────────────────────────────────────── */
 export const LoginPage = () => {
   const navigate = useNavigate();
+  const [isRegister, setIsRegister] = useState(false);
   const { login } = useAuth();
   const { success } = useToast();
 
-  const [activeRole, setActiveRole] = useState("ADMIN");
+  const [activeRole, setActiveRole] = useState(() => sessionStorage.getItem("fleetops_auth_slide") || "ADMIN");
+  const googleLoginUrl = import.meta.env.VITE_GOOGLE_LOGIN_URL || `${(import.meta.env.VITE_API_URL || "http://localhost:8080/api").replace(/\/api\/?$/, "")}/oauth2/authorization/google`;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [registerName, setRegisterName] = useState("");
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPhone, setRegisterPhone] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
+  const [pendingRegistration, setPendingRegistration] = useState(null);
   const [panelVisible, setPanelVisible] = useState(true);
+
+  useEffect(() => {
+    let transitionTimer;
+    const interval = window.setInterval(() => {
+      setPanelVisible(false);
+      transitionTimer = window.setTimeout(() => {
+        setActiveRole((currentRole) => {
+          const currentIndex = ROLE_ORDER.indexOf(currentRole);
+          const nextRole = ROLE_ORDER[(currentIndex + 1) % ROLE_ORDER.length];
+          sessionStorage.setItem("fleetops_auth_slide", nextRole);
+          return nextRole;
+        });
+        setPanelVisible(true);
+      }, 220);
+    }, 3000);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(transitionTimer);
+    };
+  }, []);
 
   const role = ROLES[activeRole];
   const Illustration = ILLUSTRATIONS[activeRole];
-
-  /* Role switch — fade out / in left panel */
-  const handleRoleChange = (roleId) => {
-    if (roleId === activeRole) return;
-    setPanelVisible(false);
-    setTimeout(() => {
-      setActiveRole(roleId);
-      setPanelVisible(true);
-    }, 220);
-    setErrorMsg(null);
-  };
-
-  /* Fill demo credentials for the selected role */
-  const fillDemo = (roleId) => {
-    const r = ROLES[roleId];
-    setEmail(r.email);
-    setPassword(r.password);
-    setErrorMsg(null);
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -445,17 +455,45 @@ export const LoginPage = () => {
     try {
       const user = await login(email.trim(), password);
       success("Welcome back!", `Signed in as ${user.name}`);
-      if (user.role === "DRIVER") {
-        navigate("/driver/dashboard");
-      } else {
-        navigate("/dashboard");
-      }
+      const roleHome = { ADMIN: "/dashboard", DISPATCHER: "/dashboard", DRIVER: "/driver/dashboard" };
+      navigate(roleHome[user.role] || "/");
     } catch (err) {
       const msg =
         err.response?.data?.message ||
         err.message ||
         "Invalid credentials. Please verify your email and password.";
       setErrorMsg(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!registerName.trim() || !registerEmail.trim()) {
+      setErrorMsg("Enter your name and email address.");
+      return;
+    }
+    if (registerPassword.length < 8) {
+      setErrorMsg("Use a password with at least 8 characters.");
+      return;
+    }
+    if (registerPassword !== registerConfirmPassword) {
+      setErrorMsg("The passwords do not match.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const user = await authService.register({
+        name: registerName.trim(),
+        email: registerEmail.trim(),
+        phone: registerPhone.trim(),
+        password: registerPassword,
+      });
+      setPendingRegistration(user);
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || "We could not submit your registration. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -478,9 +516,9 @@ export const LoginPage = () => {
   };
 
   const btnStyle = {
-    background: `linear-gradient(135deg, ${role.buttonFrom} 0%, ${role.buttonTo} 100%)`,
-    boxShadow: `0 8px 24px ${role.glow}`,
-    transition: "background 0.4s ease, box-shadow 0.4s ease",
+    background: "linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%)",
+    boxShadow: "0 8px 24px rgba(37,99,235,0.25)",
+    transition: "filter 0.2s ease",
   };
 
   return (
@@ -592,7 +630,7 @@ export const LoginPage = () => {
       {/* ══════════════════════════════════════════════
           RIGHT PANEL — Auth workspace
       ══════════════════════════════════════════════ */}
-      <div className="login-right-panel flex-1 flex flex-col bg-[#F8FAFC] overflow-y-auto">
+      <div className="login-right-panel relative flex-1 flex flex-col bg-[#F8FAFC] overflow-y-auto">
         <div className="login-right-content flex-1 flex items-center justify-center">
           <div className="login-content w-full max-w-[460px]">
 
@@ -600,85 +638,13 @@ export const LoginPage = () => {
             <div className="login-mobile-brand lg:hidden flex items-center gap-3 mb-8">
               <div
                 className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-white text-base"
-                style={{ background: `linear-gradient(135deg, ${role.accentFrom}, ${role.accentTo})`,
-                  transition: "background 0.4s ease" }}
+                style={{ background: "linear-gradient(135deg, #1D4ED8, #2563EB)" }}
               >
                 FO
               </div>
               <div>
                 <div className="font-bold text-slate-900">FleetOps</div>
                 <div className="text-xs text-slate-500">Enterprise Logistics</div>
-              </div>
-            </div>
-
-            {/* ── ROLE SELECTOR ── */}
-            <div className="login-role-selector mb-8">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">
-                Select your role
-              </p>
-              <div className="grid grid-cols-3 gap-2.5">
-                {ROLE_ORDER.map((roleId) => {
-                  const r = ROLES[roleId];
-                  const Icon = r.icon;
-                  const isActive = roleId === activeRole;
-                  return (
-                    <button
-                      key={roleId}
-                      type="button"
-                      onClick={() => handleRoleChange(roleId)}
-                      className="login-role-card relative flex flex-col items-center gap-1.5 px-3 py-3.5 rounded-2xl text-center transition-all duration-300 focus:outline-none focus-visible:ring-2"
-                      style={{
-                        background: isActive ? `${r.accentBg}` : "#fff",
-                        border: isActive
-                          ? `2px solid ${r.accent}`
-                          : "2px solid #E2E8F0",
-                        boxShadow: isActive
-                          ? `0 4px 20px ${r.glow.replace("0.35","0.2")}`
-                          : "0 1px 4px rgba(0,0,0,0.05)",
-                        transform: isActive ? "translateY(-2px)" : "none",
-                        "--tw-ring-color": r.accent,
-                      }}
-                      aria-pressed={isActive}
-                    >
-                      {isActive && (
-                        <div
-                          className="absolute top-2 right-2 w-2 h-2 rounded-full"
-                          style={{ background: r.accent }}
-                        />
-                      )}
-                      <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors duration-300"
-                        style={{
-                          background: isActive ? r.accent : "#F1F5F9",
-                        }}
-                      >
-                        <Icon
-                          className="w-4.5 h-4.5"
-                          style={{
-                            width: "1.1rem", height: "1.1rem",
-                            color: isActive ? "#fff" : "#64748B"
-                          }}
-                        />
-                      </div>
-                      <span
-                        className="text-xs font-bold leading-tight"
-                        style={{
-                          color: isActive ? r.accentText : "#475569",
-                          transition: "color 0.3s ease",
-                        }}
-                      >
-                        {r.label}
-                      </span>
-                      <span
-                        className="text-[9px] leading-tight"
-                        style={{ color: isActive ? r.accent : "#94A3B8",
-                          opacity: isActive ? 0.85 : 0.7 }}
-                      >
-                        {r.tagline.split(" ").slice(0,2).join(" ")}
-                      </span>
-                    </button>
-                  );
-                })}
               </div>
             </div>
 
@@ -691,8 +657,7 @@ export const LoginPage = () => {
               <div
                 className="h-1 w-full"
                 style={{
-                  background: `linear-gradient(90deg, ${role.accentFrom}, ${role.accentTo})`,
-                  transition: "background 0.4s ease",
+                  background: "linear-gradient(90deg, #1D4ED8, #2563EB)",
                 }}
               />
 
@@ -701,9 +666,9 @@ export const LoginPage = () => {
                 <div className="login-welcome mb-6">
                   <h2 className="text-xl font-extrabold text-slate-900 tracking-tight mb-1"
                     style={{ letterSpacing: "-0.025em" }}>
-                    {role.welcomeTitle}
+                    {isRegister ? (pendingRegistration ? "Registration submitted" : "Create your account") : "Welcome back"}
                   </h2>
-                  <p className="text-sm text-slate-500">{role.welcomeSub}</p>
+                  <p className="text-sm text-slate-500">{isRegister ? "Submit your details for admin approval before signing in." : "Sign in to access your FleetOps workspace."}</p>
                 </div>
 
                 {/* Error banner */}
@@ -723,6 +688,11 @@ export const LoginPage = () => {
                 )}
 
                 {/* ── FORM ── */}
+                {!isRegister && !pendingRegistration && <>
+                <a href={googleLoginUrl} className="mb-5 flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                  <span aria-hidden="true" className="text-lg font-bold text-blue-600">G</span>Continue with Google
+                </a>
+                <div className="mb-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-100" />or continue with email<span className="h-px flex-1 bg-slate-100" /></div>
                 <form onSubmit={handleSubmit} className="login-form" noValidate>
 
                   {/* Email */}
@@ -731,23 +701,23 @@ export const LoginPage = () => {
                       htmlFor="login-email"
                       className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2"
                     >
-                      Email Address
+                      User ID or Email
                     </label>
                     <div className="relative">
                       <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                       <input
                         id="login-email"
-                        type="email"
+                        type="text"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="e.g. admin@fleetops.com"
+                        placeholder="e.g. USR-001 or admin@fleetops.com"
                         autoComplete="username"
                         className="login-input w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
-                        style={{ "--focus-ring": role.accent }}
+                        style={{ "--focus-ring": "#2563EB" }}
                         onFocus={e => {
-                          e.target.style.borderColor = role.accent;
-                          e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                          e.target.style.borderColor = "#2563EB";
+                          e.target.style.boxShadow = "0 0 0 3px rgba(37,99,235,0.15)";
                           e.target.style.background = "#fff";
                         }}
                         onBlur={e => {
@@ -771,7 +741,7 @@ export const LoginPage = () => {
                       <Link
                         to="/forgot-password"
                         className="text-xs font-semibold transition-colors hover:underline"
-                        style={{ color: role.accent }}
+                        style={{ color: "#2563EB" }}
                       >
                         Forgot password?
                       </Link>
@@ -788,8 +758,8 @@ export const LoginPage = () => {
                         autoComplete="current-password"
                         className="login-input w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm placeholder:text-slate-400 outline-none transition-all"
                         onFocus={e => {
-                          e.target.style.borderColor = role.accent;
-                          e.target.style.boxShadow = `0 0 0 3px ${role.glow.replace("0.35","0.15")}`;
+                          e.target.style.borderColor = "#2563EB";
+                          e.target.style.boxShadow = "0 0 0 3px rgba(37,99,235,0.15)";
                           e.target.style.background = "#fff";
                         }}
                         onBlur={e => {
@@ -822,8 +792,8 @@ export const LoginPage = () => {
                       <div
                         className="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all"
                         style={{
-                          borderColor: rememberMe ? role.accent : "#CBD5E1",
-                          background: rememberMe ? role.accent : "transparent",
+                          borderColor: rememberMe ? "#2563EB" : "#CBD5E1",
+                          background: rememberMe ? "#2563EB" : "transparent",
                         }}
                         onClick={() => setRememberMe(!rememberMe)}
                       >
@@ -871,70 +841,25 @@ export const LoginPage = () => {
                   </button>
                 </form>
 
-                {/* ── DEMO CREDENTIALS ── */}
-                <div className="login-demo-section mt-7 pt-6 border-t border-slate-100">
-                  <div className="login-demo-heading flex items-center gap-3 mb-4">
-                    <div className="flex-1 h-px bg-slate-100" />
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">
-                      Quick Demo
-                    </span>
-                    <div className="flex-1 h-px bg-slate-100" />
-                  </div>
-                  <div className="login-demo-grid grid grid-cols-3 gap-2">
-                    {ROLE_ORDER.map((roleId) => {
-                      const r = ROLES[roleId];
-                      const Icon = r.icon;
-                      const isSelected = email === r.email;
-                      const isCurrentRole = roleId === activeRole;
-                      return (
-                        <button
-                          key={roleId}
-                          type="button"
-                          onClick={() => {
-                            handleRoleChange(roleId);
-                            fillDemo(roleId);
-                          }}
-                          className="login-demo-card flex flex-col items-center gap-1.5 px-2 py-3 rounded-xl transition-all duration-200"
-                          style={{
-                            background: isSelected ? r.accentBg : "#F8FAFC",
-                            border: isSelected
-                              ? `1.5px solid ${r.ring}`
-                              : "1.5px solid #E2E8F0",
-                            transform: isSelected ? "translateY(-1px)" : "none",
-                            boxShadow: isSelected ? `0 4px 12px ${r.glow.replace("0.35","0.12")}` : "none",
-                          }}
-                          aria-pressed={isSelected}
-                        >
-                          <div
-                            className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors"
-                            style={{ background: isSelected ? r.accentBg : "#F1F5F9" }}
-                          >
-                            <Icon
-                              className="w-4 h-4"
-                              style={{ color: isSelected ? r.accentText : "#64748B" }}
-                            />
-                          </div>
-                          <span
-                            className="text-[11px] font-bold"
-                            style={{ color: isSelected ? r.accentText : "#64748B" }}
-                          >
-                            {r.label}
-                          </span>
-                          <span
-                            className="text-[9px] text-center leading-tight"
-                            style={{ color: isSelected ? r.accent : "#94A3B8" }}
-                          >
-                            {r.email.split("@")[0]}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="login-demo-hint text-center text-xs text-slate-400 mt-3">
-                    Select a profile to auto-fill credentials · then click Sign In
-                  </p>
-                </div>
+                </>}
+
+                {isRegister && !pendingRegistration && <form onSubmit={handleRegisterSubmit} className="login-form space-y-4" noValidate>
+                  <div><label htmlFor="register-name" className="login-field-label mb-2 block text-xs font-bold uppercase tracking-wider text-slate-600">Full name</label><div className="relative"><UserRound className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input id="register-name" type="text" required maxLength={100} autoComplete="name" value={registerName} onChange={(e) => setRegisterName(e.target.value)} placeholder="Your full name" className="login-input w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15" /></div></div>
+                  <div><label htmlFor="register-email" className="login-field-label mb-2 block text-xs font-bold uppercase tracking-wider text-slate-600">Email address</label><div className="relative"><Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input id="register-email" type="email" required autoComplete="email" value={registerEmail} onChange={(e) => setRegisterEmail(e.target.value)} placeholder="name@example.com" className="login-input w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15" /></div></div>
+                  <div><label htmlFor="register-phone" className="login-field-label mb-2 block text-xs font-bold uppercase tracking-wider text-slate-600">Phone <span className="font-normal normal-case tracking-normal text-slate-400">(optional)</span></label><div className="relative"><Phone className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input id="register-phone" type="tel" autoComplete="tel" value={registerPhone} onChange={(e) => setRegisterPhone(e.target.value)} placeholder="Phone number" className="login-input w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15" /></div></div>
+                  <div><label htmlFor="register-password" className="login-field-label mb-2 block text-xs font-bold uppercase tracking-wider text-slate-600">Password</label><div className="relative"><Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input id="register-password" type={showPassword ? "text" : "password"} required minLength={8} autoComplete="new-password" value={registerPassword} onChange={(e) => setRegisterPassword(e.target.value)} placeholder="At least 8 characters" className="login-input w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-11 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15" /><button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
+                  <div><label htmlFor="register-confirm-password" className="login-field-label mb-2 block text-xs font-bold uppercase tracking-wider text-slate-600">Confirm password</label><input id="register-confirm-password" type="password" required minLength={8} autoComplete="new-password" value={registerConfirmPassword} onChange={(e) => setRegisterConfirmPassword(e.target.value)} placeholder="Enter password again" className="login-input w-full rounded-xl border border-slate-200 bg-slate-50 py-3 px-4 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15" /></div>
+                  <button type="submit" disabled={isLoading} className="login-submit w-full rounded-xl bg-blue-700 py-3 text-sm font-bold text-white transition hover:bg-blue-800 disabled:opacity-60">{isLoading ? "Submitting..." : "Submit for approval"}</button>
+                </form>}
+
+                {isRegister && pendingRegistration && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><div className="flex items-center gap-2 font-bold"><CheckCircle2 className="h-5 w-5" />Waiting for admin approval</div><p className="mt-2 leading-relaxed">Your registration is pending. You can sign in after an administrator approves your account.</p><p className="mt-3 text-xs font-semibold">User ID: {pendingRegistration.id}</p></div>}
+
               </div>
+              <nav className="flex items-center justify-center gap-2 border-t border-slate-100 px-8 pb-5 pt-3 text-sm sm:px-9" aria-label="Login or register">
+                <button type="button" onClick={() => { setIsRegister(false); setErrorMsg(null); }} aria-pressed={!isRegister} className={`rounded-lg px-4 py-2 font-semibold ${!isRegister ? "text-blue-700" : "text-slate-500 hover:text-blue-700"}`}>Login</button>
+                <span className="text-slate-300">|</span>
+                <button type="button" onClick={() => { setIsRegister(true); setErrorMsg(null); }} aria-pressed={isRegister} className={`rounded-lg px-4 py-2 font-semibold ${isRegister ? "text-blue-700" : "text-slate-500 hover:text-blue-700"}`}>Register</button>
+              </nav>
             </div>
 
             {/* Security notice */}

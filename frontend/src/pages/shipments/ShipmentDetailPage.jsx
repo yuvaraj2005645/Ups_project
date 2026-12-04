@@ -132,7 +132,7 @@ export const ShipmentDetailPage = () => {
                 Shipment #{shipment.id.slice(-6).toUpperCase()}</h2><StatusBadge status={shipment.status} /><StatusBadge status={shipment.priority} type="priority" /></div><p className="text-xs text-slate-500 mt-0.5">
               Customer: <span className="font-semibold text-slate-700">{shipment.customerName}</span> &bull;
               Created: {new Date(shipment.createdAt).toLocaleString()}</p></div></div><div className="flex items-center space-x-2.5"><button
-    onClick={() => navigate(`/shipments/${shipment.id}/tracking`)}
+    onClick={() => navigate(`/shipments/${shipment.id}/track`)}
     className="inline-flex items-center px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 transition-colors"
   ><Navigation className="w-4 h-4 mr-1.5" />
             Track Journey

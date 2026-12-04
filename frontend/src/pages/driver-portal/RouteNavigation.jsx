@@ -13,6 +13,7 @@ import {
   Square,
   List,
   X,
+  ExternalLink,
 } from "lucide-react";
 import { driverService } from "../../services/driverService";
 import { routeService } from "../../services/routeService";
@@ -37,6 +38,18 @@ const myLocationIcon = L.divIcon({
   iconAnchor: [8, 8],
 });
 
+const distanceFrom = (origin, stop) => {
+  const lat = Number(stop.lat);
+  const lng = Number(stop.lng);
+  if (stop.lat == null || stop.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return Infinity;
+  const radians = value => value * Math.PI / 180;
+  const dLat = radians(lat - origin.lat);
+  const dLng = radians(lng - origin.lng);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(radians(origin.lat)) * Math.cos(radians(lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
 // Helper to recenter map to a position
 function RecenterMap({ position }) {
   const map = useMap();
@@ -56,6 +69,28 @@ export const RouteNavigation = () => {
   const [recenter, setRecenter] = useState(false);
   const [showAllStops, setShowAllStops] = useState(false);
   const [currentStopIdx, setCurrentStopIdx] = useState(0);
+  const [gpsOrigin, setGpsOrigin] = useState(null);
+
+  const routeStops = route?.stops || [];
+  const stops = gpsOrigin
+    ? [
+        ...routeStops.filter(s => s.status !== "COMPLETED" && s.status !== "SKIPPED")
+          .slice().sort((a, b) => distanceFrom(gpsOrigin, a) - distanceFrom(gpsOrigin, b)),
+        ...routeStops.filter(s => s.status === "COMPLETED" || s.status === "SKIPPED"),
+      ]
+    : routeStops;
+
+  useEffect(() => {
+    if (position && !gpsOrigin) setGpsOrigin({ lat: position.lat, lng: position.lng });
+  }, [position, gpsOrigin]);
+
+  useEffect(() => {
+    if (!gpsOrigin || stops.length === 0) return;
+    const firstPending = stops.findIndex(s => s.status === "PENDING" || s.status === "ARRIVED");
+    setCurrentStopIdx(firstPending >= 0 ? firstPending : 0);
+  // The initial GPS fix determines the session's nearest-first stop order.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gpsOrigin]);
 
   const fetchRoute = useCallback(async () => {
     setLoading(true);
@@ -92,9 +127,35 @@ export const RouteNavigation = () => {
     setRecenter(r => !r); // toggle to trigger RecenterMap
   };
 
+  const openGoogleMapsDirections = () => {
+    if (!currentStop) return;
+    if (!position) {
+      showError("Waiting for GPS", "Start navigation and allow location access to get directions from your current location.");
+      if (supported) start();
+      return;
+    }
+
+    const hasCoordinates = currentStop.lat != null && currentStop.lng != null
+      && Number.isFinite(Number(currentStop.lat)) && Number.isFinite(Number(currentStop.lng));
+    const destination = hasCoordinates
+      ? `${currentStop.lat},${currentStop.lng}`
+      : [currentStop.address, currentStop.city].filter(Boolean).join(", ");
+    if (!destination) {
+      showError("Missing destination", "This stop does not have a usable address or map location.");
+      return;
+    }
+
+    const params = new URLSearchParams({
+      api: "1",
+      origin: `${position.lat},${position.lng}`,
+      destination,
+      travelmode: "driving",
+    });
+    window.open(`https://www.google.com/maps/dir/?${params.toString()}`, "_blank", "noopener,noreferrer");
+  };
+
   if (loading) return <LoadingSpinner fullPage message="Loading navigation data..." />;
 
-  const stops = route?.stops || [];
   const currentStop = stops[currentStopIdx] || null;
   const nextStop = stops[currentStopIdx + 1] || null;
 
@@ -172,13 +233,13 @@ export const RouteNavigation = () => {
                 icon={makeIcon(
                   stop.status === "COMPLETED" ? "#10B981" :
                   i === currentStopIdx ? "#F59E0B" : "#2563EB",
-                  stop.sequence,
+                  i + 1,
                   i === currentStopIdx ? 34 : 28
                 )}
               >
                 <Popup>
                   <div className="text-xs">
-                    <p className="font-bold">Stop {stop.sequence}: {stop.address}</p>
+                    <p className="font-bold">Stop {i + 1}: {stop.address}</p>
                     <p className="text-slate-500">{stop.city}</p>
                     <p className="mt-1 font-semibold capitalize">{stop.status?.toLowerCase()}</p>
                   </div>
@@ -226,6 +287,16 @@ export const RouteNavigation = () => {
             <span>Recenter</span>
           </button>
 
+          <button
+            onClick={openGoogleMapsDirections}
+            disabled={!currentStop}
+            className="flex items-center space-x-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold disabled:opacity-40 transition-colors"
+            title={position ? "Open driving directions in Google Maps" : "Start navigation to get your current location"}
+          >
+            <ExternalLink className="w-4 h-4" />
+            <span>Directions to Stop</span>
+          </button>
+
           {currentStopIdx < stops.length - 1 && (
             <button
               onClick={() => setCurrentStopIdx(i => Math.min(stops.length - 1, i + 1))}
@@ -256,7 +327,7 @@ export const RouteNavigation = () => {
             </p>
             {currentStop ? (
               <div className="text-xs space-y-1.5">
-                <p className="text-lg font-bold text-slate-900">Stop {currentStop.sequence}</p>
+                <p className="text-lg font-bold text-slate-900">Stop {currentStopIdx + 1}</p>
                 <p className="font-semibold text-slate-700">{currentStop.address}</p>
                 <p className="text-slate-500">{currentStop.city}</p>
                 <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[11px] font-bold ${getStatusColor(currentStop.status)}`}>
@@ -265,6 +336,13 @@ export const RouteNavigation = () => {
                 {currentStop.shipmentId && (
                   <p className="text-blue-600 font-mono text-[11px]">{currentStop.shipmentId}</p>
                 )}
+                <button
+                  onClick={openGoogleMapsDirections}
+                  className="mt-2 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Navigate to this delivery
+                </button>
               </div>
             ) : <p className="text-xs text-slate-400">All stops completed.</p>}
           </div>
@@ -276,7 +354,7 @@ export const RouteNavigation = () => {
             </p>
             {nextStop ? (
               <div className="text-xs space-y-1.5">
-                <p className="text-lg font-bold text-slate-700">Stop {nextStop.sequence}</p>
+                <p className="text-lg font-bold text-slate-700">Stop {currentStopIdx + 2}</p>
                 <p className="font-semibold text-slate-600">{nextStop.address}</p>
                 <p className="text-slate-400">{nextStop.city}</p>
                 {nextStop.shipmentId && (
@@ -326,7 +404,7 @@ export const RouteNavigation = () => {
                   className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0"
                   style={{ background: stop.status === "COMPLETED" ? "#10B981" : i === currentStopIdx ? "#F59E0B" : "#2563EB" }}
                 >
-                  {stop.sequence}
+                  {i + 1}
                 </div>
                 <div className="text-xs flex-1">
                   <p className="font-semibold text-slate-800">{stop.address}</p>

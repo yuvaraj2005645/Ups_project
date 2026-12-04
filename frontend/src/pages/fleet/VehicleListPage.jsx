@@ -126,7 +126,7 @@ export const VehicleListPage = () => {
   }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Fleet Asset Directory</h2><p className="text-xs text-slate-500 mt-0.5">
             Monitor truck capacities, fuel profiles, service status, and dispatch assignments.
           </p></div><div className="flex items-center space-x-2.5"><button
-    onClick={() => navigate("/fleet/allocate")}
+    onClick={() => navigate("/fleet/allocation")}
     className="inline-flex items-center px-3.5 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold rounded-xl transition-all"
   ><Cpu className="w-4 h-4 mr-1.5 text-indigo-600" />
             Capacity Allocation Engine

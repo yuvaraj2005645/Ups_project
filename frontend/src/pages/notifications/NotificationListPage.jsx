@@ -24,44 +24,7 @@ export const NotificationListPage = () => {
       setNotifications(data || []);
     } catch (err) {
       console.error(err);
-      setNotifications([
-        {
-          id: "1",
-          userId: "1",
-          type: "SHIPMENT",
-          title: "Shipment Out For Delivery",
-          message: "Shipment #SHP-9821 is now out for delivery with driver Rahul Verma.",
-          read: false,
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "2",
-          userId: "1",
-          type: "VEHICLE",
-          title: "High Vehicle Capacity Utilization",
-          message: "Vehicle TN-09-AB-1234 has reached 94% maximum payload weight.",
-          read: false,
-          createdAt: new Date(Date.now() - 36e5).toISOString()
-        },
-        {
-          id: "3",
-          userId: "1",
-          type: "DRIVER",
-          title: "Commercial Driver License Expiry Warning",
-          message: "Driver Suresh Kumar commercial license expires in 45 days.",
-          read: true,
-          createdAt: new Date(Date.now() - 864e5).toISOString()
-        },
-        {
-          id: "4",
-          userId: "1",
-          type: "ROUTE",
-          title: "AI Route Optimization Ready",
-          message: 'Route "Chennai - Bengaluru Express" optimized with 14% fuel reduction.',
-          read: true,
-          createdAt: new Date(Date.now() - 1728e5).toISOString()
-        }
-      ]);
+      setNotifications([]);
     } finally {
       setLoading(false);
     }
@@ -76,6 +39,7 @@ export const NotificationListPage = () => {
         (prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n)
       );
       success("Notification Updated", "Marked as read");
+      window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { id, unread: notifications.some((notification) => notification.id === id && !notification.read) } }));
     } catch (err) {
       error("Error", "Could not mark notification as read");
     }
@@ -85,6 +49,7 @@ export const NotificationListPage = () => {
       await notificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       success("Inbox Cleared", "All notifications marked as read.");
+      window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { readAll: true } }));
     } catch (err) {
       error("Error", "Could not mark all notifications as read");
     }

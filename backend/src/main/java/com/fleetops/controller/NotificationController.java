@@ -34,7 +34,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.ok("Notification marked as read", updated));
     }
 
-    @PatchMapping("/mark-all-read")
+    @PatchMapping({"/mark-all-read", "/read-all"})
     public ResponseEntity<ApiResponse<Void>> markAllRead(
             @AuthenticationPrincipal UserDetails userDetails,
             @RequestParam(required = false) String userId

@@ -1,6 +1,7 @@
 package com.fleetops.service;
 
 import com.fleetops.dto.CreateUserRequest;
+import com.fleetops.dto.RegisterRequest;
 import com.fleetops.dto.UpdateUserRequest;
 import com.fleetops.dto.UserDTO;
 import com.fleetops.exception.BusinessRuleException;
@@ -52,6 +53,24 @@ public class UserService {
                 .createdAt(LocalDateTime.now())
                 .build();
 
+        return toDTO(dataStore.saveUser(user));
+    }
+
+    public UserDTO register(RegisterRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        if (dataStore.findUserByEmail(email).isPresent()) {
+            throw new BusinessRuleException("An account with this email already exists.");
+        }
+        User user = User.builder()
+                .id(dataStore.generateUserId())
+                .name(request.getName().trim())
+                .email(email)
+                .password(passwordEncoder.encode(request.getPassword()))
+                .role(Role.DRIVER)
+                .phone(request.getPhone())
+                .active(false)
+                .createdAt(LocalDateTime.now())
+                .build();
         return toDTO(dataStore.saveUser(user));
     }
 

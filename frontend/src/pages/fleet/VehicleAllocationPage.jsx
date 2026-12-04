@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Cpu,
@@ -8,6 +8,7 @@ import {
   ArrowRight
 } from "lucide-react";
 import { vehicleService } from "../../services/vehicleService";
+import { shipmentService } from "../../services/shipmentService";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { Breadcrumb } from "../../components/Breadcrumb";
@@ -26,6 +27,19 @@ export const VehicleAllocationPage = () => {
   const [selectedRec, setSelectedRec] = useState(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [allocatedCapacity, setAllocatedCapacity] = useState(null);
+  const [shipments, setShipments] = useState([]);
+  const [shipmentId, setShipmentId] = useState(searchParams.get("shipmentId") || "");
+  useEffect(() => {
+    shipmentService.getAll({ status: "PENDING" }).then((items) => {
+      setShipments(items || []);
+      const selected = (items || []).find((item) => item.id === searchParams.get("shipmentId"));
+      if (selected) {
+        setWeightKg(selected.weightKg);
+        setVolumeM3(selected.volumeM3);
+        setPriority(selected.priority || "STANDARD");
+      }
+    }).catch(() => setShipments([]));
+  }, [searchParams]);
   const handleSearch = async (e) => {
     e.preventDefault();
     setIsSearching(true);
@@ -35,6 +49,7 @@ export const VehicleAllocationPage = () => {
       const results = await vehicleService.allocate({
         weightKg: Number(weightKg),
         volumeM3: Number(volumeM3),
+        shipmentId: shipmentId || void 0,
         priority,
         vehicleType: vehicleType || void 0
       });
@@ -52,8 +67,7 @@ export const VehicleAllocationPage = () => {
     try {
       const updatedCap = await vehicleService.confirmAllocation({
         vehicleId: selectedRec.vehicle.id,
-        weightKg: Number(weightKg),
-        volumeM3: Number(volumeM3)
+        shipmentId
       });
       setAllocatedCapacity(updatedCap);
       success(
@@ -64,6 +78,7 @@ export const VehicleAllocationPage = () => {
       const refreshed = await vehicleService.allocate({
         weightKg: Number(weightKg),
         volumeM3: Number(volumeM3),
+        shipmentId: shipmentId || void 0,
         priority,
         vehicleType: vehicleType || void 0
       }).catch(() => []);
@@ -87,6 +102,17 @@ export const VehicleAllocationPage = () => {
             </p></div></div></div>{
     /* Input Parameters Card */
   }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><Sparkles className="w-4 h-4 text-indigo-600" /><span>Cargo Payload Parameters</span></h3><form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end"><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Shipment (optional)
+            </label><select value={shipmentId} onChange={(e) => {
+    const id = e.target.value;
+    setShipmentId(id);
+    const shipment = shipments.find((item) => item.id === id);
+    if (shipment) {
+      setWeightKg(shipment.weightKg);
+      setVolumeM3(shipment.volumeM3);
+      setPriority(shipment.priority || "STANDARD");
+    }
+  }} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800"><option value="">Capacity only</option>{shipments.map((shipment) => <option key={shipment.id} value={shipment.id}>{shipment.id} · {shipment.customerName}</option>)}</select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
               Consignment Weight (Kg)
             </label><input
     type="number"
@@ -167,10 +193,10 @@ export const VehicleAllocationPage = () => {
       /* Action */
     }<td className="py-3.5 px-4 text-right"><button
       type="button"
-      disabled={!isFit}
+      disabled={!isFit || !shipmentId}
       onClick={() => setSelectedRec(rec)}
       className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-    ><span>Allocate</span><ArrowRight className="w-3.5 h-3.5 ml-1" /></button></td></tr>;
+    ><span>{shipmentId ? "Allocate" : "Select shipment"}</span><ArrowRight className="w-3.5 h-3.5 ml-1" /></button></td></tr>;
   })}</tbody></table></div></div>}{
     /* Confirmation Modal */
   }<ConfirmModal

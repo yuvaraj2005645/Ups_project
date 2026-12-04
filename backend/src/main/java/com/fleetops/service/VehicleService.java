@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
 import java.util.List;
+import java.time.LocalDate;
 import java.util.stream.Collectors;
 
 @Service
@@ -101,7 +102,7 @@ public class VehicleService {
 
     public List<Vehicle> getAvailableVehicles() {
         return dataStore.findAllVehicles().stream()
-                .filter(v -> v.getStatus() == VehicleStatus.AVAILABLE)
+                .filter(v -> isEligibleForAllocation(v))
                 .collect(Collectors.toList());
     }
 
@@ -121,7 +122,7 @@ public class VehicleService {
         final double finalReqVolume = reqVolume;
 
         return dataStore.findAllVehicles().stream()
-                .filter(v -> v.getStatus() != VehicleStatus.UNDER_MAINTENANCE && v.getStatus() != VehicleStatus.INACTIVE)
+                .filter(this::isEligibleForAllocation)
                 .filter(v -> (v.getCurrentWeightKg() + finalReqWeight) <= v.getMaxWeightKg())
                 .filter(v -> (v.getCurrentVolumeM3() + finalReqVolume) <= v.getMaxVolumeM3())
                 .filter(v -> request.getVehicleType() == null || v.getType() == request.getVehicleType())
@@ -144,7 +145,7 @@ public class VehicleService {
                             .canAccommodate(true)
                             .build();
                 })
-                .sorted(Comparator.comparingDouble(VehicleRecommendationResponse::getRecommendationScore).reversed())
+                .sorted(Comparator.comparingDouble(VehicleRecommendationResponse::getRecommendationScore))
                 .collect(Collectors.toList());
     }
 
@@ -153,23 +154,45 @@ public class VehicleService {
         Shipment shipment = dataStore.findShipmentById(shipmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
 
-        if ((vehicle.getCurrentWeightKg() + shipment.getWeightKg()) > vehicle.getMaxWeightKg()) {
-            throw new BusinessRuleException("Vehicle weight capacity exceeded");
-        }
-        if ((vehicle.getCurrentVolumeM3() + shipment.getVolumeM3()) > vehicle.getMaxVolumeM3()) {
-            throw new BusinessRuleException("Vehicle volume capacity exceeded");
-        }
+        synchronized (vehicle) {
+            if (!isEligibleForAllocation(vehicle)) {
+                throw new BusinessRuleException("Vehicle is not available or is due for maintenance");
+            }
+            if (shipment.getVehicleId() != null && !shipment.getVehicleId().isBlank()) {
+                throw new BusinessRuleException("Shipment is already assigned to a vehicle");
+            }
 
-        vehicle.setCurrentWeightKg(vehicle.getCurrentWeightKg() + shipment.getWeightKg());
-        vehicle.setCurrentVolumeM3(vehicle.getCurrentVolumeM3() + shipment.getVolumeM3());
+            if ((vehicle.getCurrentWeightKg() + shipment.getWeightKg()) > vehicle.getMaxWeightKg()) {
+                throw new BusinessRuleException("Vehicle weight capacity exceeded");
+            }
+            if ((vehicle.getCurrentVolumeM3() + shipment.getVolumeM3()) > vehicle.getMaxVolumeM3()) {
+                throw new BusinessRuleException("Vehicle volume capacity exceeded");
+            }
 
-        if (vehicle.getStatus() == VehicleStatus.AVAILABLE) {
-            vehicle.setStatus(VehicleStatus.ASSIGNED);
+            vehicle.setCurrentWeightKg(vehicle.getCurrentWeightKg() + shipment.getWeightKg());
+            vehicle.setCurrentVolumeM3(vehicle.getCurrentVolumeM3() + shipment.getVolumeM3());
+
+            if (vehicle.getStatus() == VehicleStatus.AVAILABLE) {
+                vehicle.setStatus(VehicleStatus.ASSIGNED);
+            }
+
+            shipment.setVehicleId(vehicle.getId());
+            dataStore.saveShipment(shipment);
+            return dataStore.saveVehicle(vehicle);
         }
+    }
 
-        shipment.setVehicleId(vehicle.getId());
-        dataStore.saveShipment(shipment);
-        return dataStore.saveVehicle(vehicle);
+    private boolean isEligibleForAllocation(Vehicle vehicle) {
+        if (vehicle.getStatus() != VehicleStatus.AVAILABLE && vehicle.getStatus() != VehicleStatus.ASSIGNED) return false;
+        if (vehicle.getMaxWeightKg() <= 0 || vehicle.getMaxVolumeM3() <= 0) return false;
+        if (vehicle.getMaintenanceDue() != null && !vehicle.getMaintenanceDue().isBlank()) {
+            try {
+                if (!LocalDate.parse(vehicle.getMaintenanceDue()).isAfter(LocalDate.now())) return false;
+            } catch (java.time.format.DateTimeParseException ignored) {
+                // Non-ISO maintenance labels are retained for legacy records; status remains authoritative.
+            }
+        }
+        return true;
     }
 
     public void releaseShipment(String vehicleId, double weightKg, double volumeM3) {

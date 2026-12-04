@@ -98,34 +98,36 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ## Project Structure
 
 ```
-Delivery Route and Vehicle Capacity Management/
+.
 ├── backend/                          # Spring Boot application
 │   ├── pom.xml                      # Java 25, Spring Boot 3.5.16
-│   └── src/main/java/com/fleetops/
-│       ├── FleetOpsApplication.java
-│       ├── config/                   # CORS configuration
-│       ├── controller/               # REST API endpoints
-│       ├── service/                  # Business rules and workflows
-│       ├── repository/               # Thread-safe in-memory data store
-│       ├── model/                    # Domain models and enums
-│       ├── dto/                      # Validated API request/response types
-│       ├── exception/                # Domain exceptions and API error handling
-│       ├── initializer/              # Startup demo-data seeding
-│       └── security/                 # Stateless JWT security
+│   └── src/main/
+│       ├── java/com/fleetops/        # Application, API, and business logic
+│       │   ├── config/               # CORS configuration
+│       │   ├── controller/           # REST API endpoints
+│       │   ├── service/              # Business rules and workflows
+│       │   ├── repository/           # Thread-safe in-memory data store
+│       │   ├── model/                # Domain models and enums
+│       │   ├── dto/                  # Validated API request/response types
+│       │   ├── exception/            # Domain exceptions and API error handling
+│       │   ├── initializer/          # Startup demo-data seeding
+│       │   └── security/             # Stateless JWT security
+│       └── resources/application.properties
 │
 ├── frontend/                         # Vite React application
 │   ├── index.html
 │   ├── package.json                  # npm scripts and dependencies
+│   ├── package-lock.json
 │   ├── vite.config.js
 │   ├── tailwind.config.js
-│   ├── public/
+│   ├── public/                       # Static assets
 │   └── src/
 │       ├── App.jsx, main.jsx, index.css
 │       ├── components/               # Shared UI components
 │       ├── contexts/                 # Authentication state
 │       ├── hooks/                    # Reusable UI hooks
 │       ├── layouts/                  # Admin, driver, and auth layouts
-│       ├── pages/                    # Admin, auth, and driver screens
+│       ├── pages/                    # Admin, reports, auth, and driver screens
 │       ├── services/                 # Axios client and API modules (.js)
 │       ├── types/index.js            # Shared JavaScript domain constants
 │       └── utils/                    # Formatting helpers
@@ -528,3 +530,14 @@ Shipment status changes are validated on the backend. The current transitions ar
 ## License
 
 This project is a demonstration application for educational purposes.
+
+## FleetOps Intelligence upgrades
+
+- Route optimization now applies a 2-opt improvement pass after nearest-neighbor sequencing. It improves the existing Haversine origin-to-stop path; it does not use road routing, return-to-depot distance, time windows, or multi-vehicle VRP.
+- Vehicle recommendations rank the lowest post-allocation utilization score first, exclude unavailable or maintenance-due vehicles, and retain weight and volume hard limits. The allocation screen can select a pending shipment and submits its ID when confirming an allocation.
+- Allocation confirmation is synchronized per vehicle and rejects repeat assignment of a shipment. Shipment assignment confirms the vehicle load before mutating the shipment assignment.
+- Route report optimization improvement returns zero when there are no optimized routes instead of displaying a fabricated default percentage.
+
+GPS display in the driver route page uses the browser Geolocation API. The backend does not currently accept location updates or publish WebSocket events, and there is no dispatcher live tracking feed. No trained delay prediction model is included, so the application does not show predictive risk scores. Delivery proof supports recipient information and digital signature, with an optional photo; recipient OTP, secure file storage, and proof coordinates are not implemented. Existing manual shipment delay notifications remain available, but scheduled exception monitoring is not implemented.
+
+Verification performed for these upgrades: `mvn test -q` and `npm run build` passed. `npm test` could not start because the installed Vitest/Rolldown package is missing its native binding (`@rolldown/binding-wasm32-wasi`).

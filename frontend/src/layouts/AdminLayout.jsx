@@ -43,7 +43,6 @@ export const AdminLayout = () => {
     { label: "Settings", path: "/settings", icon: Settings },
     { label: "My Profile", path: "/profile", icon: User }
   ];
-
   const handleLogout = () => {
     logout();
     navigate("/login");

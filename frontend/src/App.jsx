@@ -7,7 +7,7 @@ import { AdminLayout } from "./layouts/AdminLayout";
 import { DriverLayout } from "./layouts/DriverLayout";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
-import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
+import { GoogleAuthCallback } from "./pages/auth/GoogleAuthCallback";
 import { AdminDashboard } from "./pages/dashboard/AdminDashboard";
 import { ShipmentListPage } from "./pages/shipments/ShipmentListPage";
 import { CreateShipmentPage } from "./pages/shipments/CreateShipmentPage";
@@ -69,7 +69,7 @@ export const App = () => {
             <Route element={<AuthLayout />}>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/auth/callback" element={<GoogleAuthCallback />} />
             </Route>
 
             {/* Smart Root Index Redirect */}

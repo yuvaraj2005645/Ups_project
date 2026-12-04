@@ -9,7 +9,8 @@ export const notificationService = {
     return res.data.data;
   },
   markAllAsRead: async () => {
-    await api.patch("/notifications/read-all");
+    const res = await api.patch("/notifications/mark-all-read");
+    return res.data.data;
   },
   getUnreadCount: async () => {
     const res = await api.get("/notifications/unread-count");

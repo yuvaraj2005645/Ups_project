@@ -20,7 +20,23 @@ export const useNotifications = (pollIntervalMs = 3e4) => {
     if (!isAuthenticated) return;
     fetchNotifications();
     const interval = setInterval(fetchNotifications, pollIntervalMs);
-    return () => clearInterval(interval);
+    const refreshOnUpdate = (event) => {
+      if (event.detail?.readAll) {
+        setNotifications((current) => current.map((notification) => ({ ...notification, read: true })));
+        setUnreadCount(0);
+      } else if (event.detail?.id) {
+        setNotifications((current) => current.map((notification) => notification.id === event.detail.id
+          ? { ...notification, read: true }
+          : notification));
+        if (event.detail.unread) setUnreadCount((current) => Math.max(0, current - 1));
+      }
+      fetchNotifications();
+    };
+    window.addEventListener("notifications-updated", refreshOnUpdate);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("notifications-updated", refreshOnUpdate);
+    };
   }, [fetchNotifications, isAuthenticated, pollIntervalMs]);
   const markAsRead = async (id) => {
     try {

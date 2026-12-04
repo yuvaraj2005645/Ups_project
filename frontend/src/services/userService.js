@@ -12,6 +12,10 @@ export const userService = {
     const res = await api.post("/users", data);
     return res.data.data;
   },
+  activate: async (id) => {
+    const res = await api.patch(`/users/${id}/activate`);
+    return res.data.data;
+  },
   update: async (id, data) => {
     const res = await api.put(`/users/${id}`, data);
     return res.data.data;

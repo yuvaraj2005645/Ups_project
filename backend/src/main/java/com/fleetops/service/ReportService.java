@@ -91,7 +91,7 @@ public class ReportService {
                 .filter(Route::isOptimized)
                 .mapToDouble(r -> (r.getOriginalDistanceKm() > 0 ? ((r.getOriginalDistanceKm() - r.getTotalDistanceKm()) / r.getOriginalDistanceKm() * 100.0) : 0))
                 .average()
-                .orElse(12.5);
+                .orElse(0);
 
         return RouteReportResponse.builder()
                 .totalRoutes(total)

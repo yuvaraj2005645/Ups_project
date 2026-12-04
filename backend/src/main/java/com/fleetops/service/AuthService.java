@@ -24,7 +24,11 @@ public class AuthService {
     private final UserService userService;
 
     public LoginResponse login(LoginRequest request) {
-        User user = dataStore.findUserByEmail(request.getEmail())
+        String identifier = request.getEmail().trim();
+        User user = dataStore.findUserByEmail(identifier)
+                .or(() -> dataStore.findAllUsers().stream()
+                        .filter(candidate -> candidate.getId().equalsIgnoreCase(identifier))
+                        .findFirst())
                 .orElseThrow(() -> new BusinessRuleException("Invalid email or password"));
 
         if (!user.isActive()) {
@@ -43,22 +47,6 @@ public class AuthService {
                 .token(token)
                 .user(userService.toDTO(user))
                 .build();
-    }
-
-    public String forgotPassword(String email) {
-        User user = dataStore.findUserByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("No user found with email: " + email));
-        // Simulated password reset trigger
-        return "Password reset link sent to " + user.getEmail();
-    }
-
-    public String resetPassword(String email, String newPassword) {
-        User user = dataStore.findUserByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("No user found with email: " + email));
-
-        user.setPassword(passwordEncoder.encode(newPassword));
-        dataStore.saveUser(user);
-        return "Password successfully updated";
     }
 
     public UserDTO getCurrentUser(String email) {

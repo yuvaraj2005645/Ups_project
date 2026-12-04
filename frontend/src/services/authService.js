@@ -42,7 +42,7 @@ const DEMO_USERS = {
 };
 const getDemoAuthResponse = (email, password) => {
   const normalizedEmail = email.trim().toLowerCase();
-  const demoUser = DEMO_USERS[normalizedEmail];
+  const demoUser = DEMO_USERS[normalizedEmail] || Object.values(DEMO_USERS).find(({ user }) => user.id.toLowerCase() === normalizedEmail);
   if (!demoUser || demoUser.password !== password) {
     return null;
   }
@@ -52,6 +52,10 @@ const getDemoAuthResponse = (email, password) => {
   };
 };
 export const authService = {
+  register: async (details) => {
+    const res = await api.post("/auth/register", details);
+    return res.data.data;
+  },
   login: async (credentials) => {
     try {
       const res = await api.post("/auth/login", credentials);
@@ -70,7 +74,11 @@ export const authService = {
   },
   forgotPassword: async (email) => {
     const res = await api.post("/auth/forgot-password", { email });
-    return res.data.message || "Password reset link sent to your email";
+    return res.data.message || "If an account exists, a verification code has been sent.";
+  },
+  verifyResetCode: async (email, code) => {
+    const res = await api.post("/auth/verify-reset-code", { email, code });
+    return res.data.data;
   },
   resetPassword: async (data) => {
     const res = await api.post("/auth/reset-password", data);

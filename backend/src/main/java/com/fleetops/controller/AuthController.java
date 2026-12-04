@@ -2,6 +2,8 @@ package com.fleetops.controller;
 
 import com.fleetops.dto.*;
 import com.fleetops.service.AuthService;
+import com.fleetops.service.PasswordRecoveryService;
+import com.fleetops.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,14 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordRecoveryService passwordRecoveryService;
+    private final UserService userService;
+
+    @PostMapping("/register")
+    public ResponseEntity<ApiResponse<UserDTO>> register(@Valid @RequestBody RegisterRequest request) {
+        UserDTO registered = userService.register(request);
+        return ResponseEntity.ok(ApiResponse.ok("Registration submitted for admin approval", registered));
+    }
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
@@ -24,14 +34,20 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        String msg = authService.forgotPassword(request.getEmail());
-        return ResponseEntity.ok(ApiResponse.ok(msg, null));
+        String message = passwordRecoveryService.sendCode(request.getEmail());
+        return ResponseEntity.ok(ApiResponse.ok(message, null));
+    }
+
+    @PostMapping("/verify-reset-code")
+    public ResponseEntity<ApiResponse<String>> verifyResetCode(@Valid @RequestBody VerifyResetCodeRequest request) {
+        String token = passwordRecoveryService.verifyCode(request.getEmail(), request.getCode());
+        return ResponseEntity.ok(ApiResponse.ok("Email verified", token));
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<ApiResponse<String>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        String msg = authService.resetPassword(request.getEmail(), request.getNewPassword());
-        return ResponseEntity.ok(ApiResponse.ok(msg, null));
+    public ResponseEntity<ApiResponse<String>> resetPassword(@Valid @RequestBody CompletePasswordResetRequest request) {
+        passwordRecoveryService.resetPassword(request.getEmail(), request.getResetToken(), request.getNewPassword());
+        return ResponseEntity.ok(ApiResponse.ok("Password updated successfully", null));
     }
 
     @GetMapping("/me")

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Plus, Edit, Trash2 } from "lucide-react";
+import { Plus, Edit, Trash2, UserCheck } from "lucide-react";
 import { userService } from "../../services/userService";
 import { DataTable } from "../../components/DataTable";
 import { SearchBar } from "../../components/SearchBar";
@@ -23,6 +23,7 @@ export const UserManagementPage = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [approvingId, setApprovingId] = useState(null);
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
@@ -101,6 +102,18 @@ export const UserManagementPage = () => {
       setIsDeleting(false);
     }
   };
+  const handleApprove = async (user) => {
+    setApprovingId(user.id);
+    try {
+      await userService.activate(user.id);
+      success("Account approved", `${user.name} can now sign in.`);
+      fetchUsers();
+    } catch (err) {
+      error("Approval failed", err.response?.data?.message || "Could not approve this account.");
+    } finally {
+      setApprovingId(null);
+    }
+  };
   const columns = [
     {
       key: "name",
@@ -124,6 +137,12 @@ export const UserManagementPage = () => {
       }
     },
     {
+      key: "active",
+      header: "Account Status",
+      sortable: true,
+      render: (row) => <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${row.active ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{row.active ? "Active" : "Pending approval"}</span>
+    },
+    {
       key: "createdAt",
       header: "Enrolled Date",
       sortable: true,
@@ -132,7 +151,12 @@ export const UserManagementPage = () => {
     {
       key: "actions",
       header: "Actions",
-      render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
+      render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}>{!row.active && <button
+        onClick={() => handleApprove(row)}
+        disabled={approvingId === row.id}
+        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+        title="Approve registration"
+      ><UserCheck className="h-4 w-4" />{approvingId === row.id ? "Approving" : "Approve"}</button>}<button
         onClick={() => openEditModal(row)}
         className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
         title="Edit User"

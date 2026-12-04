@@ -18,14 +18,18 @@ export const ShipmentListPage = () => {
   const [statusFilter, setStatusFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortState, setSortState] = useState({ key: null, direction: "asc" });
   const pageSize = 10;
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const handleSearchChange = useCallback((value) => {
+    setSearch((current) => current === value ? current : value);
+    setCurrentPage(1);
+  }, []);
   const fetchShipments = useCallback(async () => {
     setLoading(true);
     try {
       const data = await shipmentService.getAll({
-        search: search || void 0,
         status: statusFilter || void 0,
         priority: priorityFilter || void 0
       });
@@ -36,7 +40,7 @@ export const ShipmentListPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, priorityFilter, error]);
+  }, [statusFilter, priorityFilter, error]);
   useEffect(() => {
     fetchShipments();
   }, [fetchShipments]);
@@ -54,9 +58,27 @@ export const ShipmentListPage = () => {
       setIsDeleting(false);
     }
   };
-  const totalItems = shipments.length;
+  const normalizedSearch = search.trim().toLowerCase();
+  const visibleShipments = normalizedSearch ? shipments.filter((shipment) =>
+    [shipment.customerName, shipment.pickupAddress, shipment.deliveryAddress, shipment.packageDescription]
+      .some((value) => value?.toLowerCase().includes(normalizedSearch))
+  ) : shipments;
+  const totalItems = visibleShipments.length;
   const totalPages = Math.ceil(totalItems / pageSize);
-  const paginatedShipments = shipments.slice(
+  useEffect(() => {
+    if (totalPages > 0 && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+  const sortedShipments = sortState.key ? [...visibleShipments].sort((a, b) => {
+    const left = a[sortState.key];
+    const right = b[sortState.key];
+    if (left == null) return 1;
+    if (right == null) return -1;
+    const order = typeof left === "number" && typeof right === "number"
+      ? left - right
+      : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: "base" });
+    return sortState.direction === "asc" ? order : -order;
+  }) : visibleShipments;
+  const paginatedShipments = sortedShipments.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
@@ -111,7 +133,7 @@ export const ShipmentListPage = () => {
         className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
       ><Eye className="w-4 h-4" /></button><button
-        onClick={() => navigate(`/shipments/${row.id}/tracking`)}
+        onClick={() => navigate(`/shipments/${row.id}/track`)}
         className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
         title="Track Route & History"
       ><Navigation className="w-4 h-4" /></button><button
@@ -134,10 +156,7 @@ export const ShipmentListPage = () => {
     /* Filter and Search Bar */
   }<div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
     value={search}
-    onChange={(val) => {
-      setSearch(val);
-      setCurrentPage(1);
-    }}
+    onChange={handleSearchChange}
     placeholder="Search by customer, address, description..."
     className="w-full md:w-80"
   /><div className="flex flex-wrap items-center gap-2.5"><Filter className="w-4 h-4 text-slate-400 hidden sm:block" /><FilterDropdown
@@ -175,6 +194,8 @@ export const ShipmentListPage = () => {
   }<DataTable
     columns={columns}
     data={paginatedShipments}
+    sortState={sortState}
+    onSortChange={setSortState}
     isLoading={loading}
     onRowClick={(row) => navigate(`/shipments/${row.id}`)}
     emptyMessage="No shipments match the selected filters."

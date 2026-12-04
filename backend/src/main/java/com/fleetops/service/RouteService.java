@@ -244,7 +244,30 @@ public class RouteService {
             remaining.remove(nearest);
             current = nearest;
         }
-        return optimized;
+        return improveWithTwoOpt(origin, optimized);
+    }
+
+    /** Improve the nearest-neighbor sequence by removing crossing/expensive edges. */
+    private List<RouteStop> improveWithTwoOpt(RouteStop origin, List<RouteStop> route) {
+        List<RouteStop> best = new ArrayList<>(route);
+        boolean improved = true;
+        while (improved && best.size() > 2) {
+            improved = false;
+            double bestDistance = calculateDistanceFromOrigin(origin, best);
+            for (int start = 0; start < best.size() - 1; start++) {
+                for (int end = start + 1; end < best.size(); end++) {
+                    List<RouteStop> candidate = new ArrayList<>(best);
+                    java.util.Collections.reverse(candidate.subList(start, end + 1));
+                    if (calculateDistanceFromOrigin(origin, candidate) + 1e-9 < bestDistance) {
+                        best = candidate;
+                        bestDistance = calculateDistanceFromOrigin(origin, best);
+                        improved = true;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < best.size(); i++) best.get(i).setSequence(i + 1);
+        return best;
     }
 
     private double calculateDistanceFromOrigin(RouteStop origin, List<RouteStop> stops) {

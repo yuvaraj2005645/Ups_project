@@ -211,6 +211,8 @@ public class ShipmentService {
                     (vehicle.getCurrentVolumeM3() + shipment.getVolumeM3()) + "m3 > " + vehicle.getMaxVolumeM3() + "m3)");
         }
 
+        // Confirm capacity before mutating the shipment: allocation rejects already assigned shipments.
+        vehicleService.confirmAllocation(vehicle.getId(), shipment.getId());
         shipment.setDriverId(driver.getId());
         shipment.setVehicleId(vehicle.getId());
         if (routeId != null && !routeId.isBlank()) {
@@ -224,9 +226,6 @@ public class ShipmentService {
 
         // Update driver
         driverService.assign(driver.getId(), shipment.getId());
-
-        // Update vehicle capacity
-        vehicleService.confirmAllocation(vehicle.getId(), shipment.getId());
 
         // Update status if currently PENDING or SCHEDULED
         if (shipment.getStatus() == ShipmentStatus.PENDING || shipment.getStatus() == ShipmentStatus.SCHEDULED) {
