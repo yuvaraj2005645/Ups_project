@@ -33,7 +33,7 @@ import java.util.UUID;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(noRollbackFor = BusinessRuleException.class)
 public class AccountSecurityService {
 
     private static final int MAX_OTP_ATTEMPTS = 5;
@@ -221,6 +221,27 @@ public class AccountSecurityService {
                 .activeSessions(sessionDtos)
                 .recentLoginHistory(historyDtos)
                 .build();
+    }
+
+    public void logoutCurrentSession(String email, String sessionId) {
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (sessionId != null && !sessionId.isBlank()) {
+            sessionRepository.findByIdAndRevokedFalse(sessionId).ifPresent(session -> {
+                if (user.getId().equals(session.getUserId())) {
+                    session.setRevoked(true);
+                    session.setRevokedAt(now);
+                    sessionRepository.save(session);
+                }
+            });
+        } else {
+            user.revokeTokens();
+            userRepository.save(user);
+            sessionRepository.revokeAllSessions(user.getId(), now);
+        }
     }
 
     public LogoutOtherSessionsResponse logoutOtherSessions(String email, String currentSessionId) {

@@ -13,12 +13,14 @@ import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
 import { DelayRiskBadge } from "../../components/ai/DelayRiskBadge";
 import { RecoveryCopilotModal } from "../../components/ai/RecoveryCopilotModal";
+import { subscribeOpsSync } from "../../utils/opsSync";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
 
 export const ShipmentListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -31,8 +33,8 @@ export const ShipmentListPage = () => {
   const [recoveryTargetId, setRecoveryTargetId] = useState(null);
   const [prioritizing, setPrioritizing] = useState(false);
   const [isPrioritizedView, setIsPrioritizedView] = useState(false);
-  const fetchShipments = useCallback(async () => {
-    setLoading(true);
+  const fetchShipments = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const data = await shipmentService.getAll({
         search: search || void 0,
@@ -42,13 +44,17 @@ export const ShipmentListPage = () => {
       setShipments(data || []);
     } catch (err) {
       console.error(err);
-      error("Failed to load shipments", "Unable to retrieve shipment records.");
+      if (!silent) {
+        error("Failed to load shipments", "Unable to retrieve shipment records.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [search, statusFilter, priorityFilter, error]);
   useEffect(() => {
     fetchShipments();
+    const unsub = subscribeOpsSync(() => fetchShipments({ silent: true }));
+    return () => unsub();
   }, [fetchShipments]);
   const handleDelete = async () => {
     if (!deleteTargetId) return;
@@ -65,10 +71,11 @@ export const ShipmentListPage = () => {
     }
   };
   const totalItems = shipments.length;
-  const totalPages = Math.ceil(totalItems / pageSize);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedShipments = shipments.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize
+    (safePage - 1) * pageSize,
+    safePage * pageSize
   );
   const columns = [
     {
@@ -135,7 +142,7 @@ export const ShipmentListPage = () => {
         {(row.status === "DELAYED" || row.status === "FAILED_DELIVERY") && (
           <button
             onClick={() => setRecoveryTargetId(row.id)}
-            className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
+            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
             title="AI Recovery Copilot"
           >
             <Sparkles className="w-4 h-4 text-blue-600 animate-pulse" />
@@ -143,24 +150,28 @@ export const ShipmentListPage = () => {
         )}
         <button
         onClick={() => navigate(`/shipments/${row.id}`)}
-        className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
       ><Eye className="w-4 h-4" /></button><button
         onClick={() => navigate(`/shipments/${row.id}/track`)}
-        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
         title="Track Route & History"
       ><Navigation className="w-4 h-4" /></button>{isAdmin && <button
         onClick={() => setDeleteTargetId(row.id)}
-        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Shipment"
       ><Trash2 className="w-4 h-4" /></button>}</div>
     }
   ];
   return <div className="space-y-6">{
     /* Header bar */
-  }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Shipments Directory</h2><p className="text-xs text-slate-500 mt-0.5">
-            Manage packages, order fulfillment states, and vehicle consignments.
-          </p></div><div className="flex items-center gap-2 self-start sm:self-auto"><button
+  }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold text-slate-900 tracking-tight">Shipments Directory</h2><ContextualHelpButton topicId="dispatcher-shipments" label="Shipments Guide" /></div><p className="text-xs text-slate-500 mt-0.5">
+            Create consignments first, then assign pending shipments via the 5-step Shipment Assignment Wizard.
+          </p></div><div className="flex flex-wrap items-center gap-2 self-start sm:self-auto w-full sm:w-auto"><button
+            type="button"
+            onClick={() => navigate("/assign-shipments")}
+            className="inline-flex items-center px-3.5 py-2.5 rounded-xl text-xs font-semibold border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-all"
+          ><Truck className="w-3.5 h-3.5 mr-1.5" />Assign Shipments Wizard</button><button
             onClick={async () => {
               if (isPrioritizedView) {
                 setIsPrioritizedView(false);
@@ -177,10 +188,11 @@ export const ShipmentListPage = () => {
                       return (idxA !== -1 ? idxA : 999) - (idxB !== -1 ? idxB : 999);
                     });
                     setShipments(sorted);
+                    setCurrentPage(1);
                     setIsPrioritizedView(true);
                     success("Smart Priority Applied", "Shipments ranked by AI urgency score.");
                   }
-                } catch (e) {
+                } catch {
                   error("Prioritization failed", "Could not rank shipments");
                 } finally {
                   setPrioritizing(false);
@@ -200,15 +212,15 @@ export const ShipmentListPage = () => {
           Create Shipment
         </button></div></div>{
     /* Filter and Search Bar */
-  }<div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+  }<div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={(val) => {
       setSearch(val);
       setCurrentPage(1);
     }}
     placeholder="Search by customer, address, description..."
-    className="w-full md:w-80"
-  /><div className="flex flex-wrap items-center gap-2.5"><Filter className="w-4 h-4 text-slate-400 hidden sm:block" /><FilterDropdown
+    className="w-full lg:w-80"
+  /><div className="flex flex-wrap items-center gap-2.5"><Filter className="w-4 h-4 text-slate-400 hidden sm:block shrink-0" /><FilterDropdown
     value={statusFilter}
     onChange={(val) => {
       setStatusFilter(val);
@@ -249,7 +261,7 @@ export const ShipmentListPage = () => {
   />{
     /* Pagination */
   }<Pagination
-    currentPage={currentPage}
+    currentPage={safePage}
     totalPages={totalPages}
     onPageChange={setCurrentPage}
     totalItems={totalItems}

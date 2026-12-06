@@ -91,7 +91,7 @@ export const InteractiveChartCard = ({
               handleSelect();
             }}
             aria-label={`Open ${title} expanded analytics`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-700 border border-transparent group-hover:border-blue-200 transition-all"
+            className="inline-flex items-center gap-1 min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-0 justify-center px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-700 border border-transparent group-hover:border-blue-200 transition-all"
             title="Expand analytics view"
           >
             <Maximize2 className="w-3.5 h-3.5" />

@@ -51,30 +51,35 @@ export const PreTripInspectionModal = ({ isOpen, onClose, route, vehicleId, onSu
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <div>
-              <h2 className="text-sm font-bold">Pre-Trip Vehicle Safety Inspection</h2>
-              <p className="text-[11px] text-slate-300">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold truncate">Pre-Trip Vehicle Safety Inspection</h2>
+              <p className="text-[11px] text-slate-300 truncate">
                 {route ? `Route ${route.name} (${route.id})` : "Assigned Vehicle Check"}
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white p-1">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="text-slate-400 hover:text-white min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-slate-800 shrink-0"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
-          <div className="flex items-center justify-between">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-500">Verify all 8 safety checkpoints before departure.</p>
             <button
               type="button"
               onClick={() => setChecks(INITIAL_CHECKS)}
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700"
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 py-1 px-2 rounded-lg hover:bg-emerald-50 shrink-0"
             >
               Mark All Pass
             </button>
@@ -96,7 +101,7 @@ export const PreTripInspectionModal = ({ isOpen, onClose, route, vehicleId, onSu
                         key={opt.val}
                         type="button"
                         onClick={() => setChecks((prev) => ({ ...prev, [item.key]: opt.val }))}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        className={`px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold border transition-colors ${
                           active ? opt.cls : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
@@ -129,14 +134,18 @@ export const PreTripInspectionModal = ({ isOpen, onClose, route, vehicleId, onSu
             />
           </div>
 
-          <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 min-h-[40px] text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+            >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className={`px-4 py-2 text-xs font-semibold text-white rounded-xl flex items-center gap-1.5 ${
+              className={`px-4 py-2.5 min-h-[40px] text-xs font-semibold text-white rounded-xl flex items-center gap-1.5 ${
                 hasFailed ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"
               }`}
             >

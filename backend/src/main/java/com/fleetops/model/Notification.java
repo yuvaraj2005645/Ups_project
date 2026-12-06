@@ -20,6 +20,7 @@ public class Notification {
     @Enumerated(EnumType.STRING)
     private NotificationType type; // NEW_SHIPMENT, DRIVER_ASSIGNED, VEHICLE_ASSIGNED, SHIPMENT_DELAYED, DELIVERY_COMPLETED, VEHICLE_MAINTENANCE, LICENSE_EXPIRY
     private String title;
+    @Column(columnDefinition = "TEXT")
     private String message;
     @Column(name="related_id")
     private String relatedId;

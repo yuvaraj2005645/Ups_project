@@ -835,11 +835,103 @@ public class EmailTemplateService {
         return new RenderedEmail("FleetOps Security Alert – " + eventTitle, htmlBody, textBody);
     }
 
+    public RenderedEmail buildAdminInvitationEmail(
+            String invitedName,
+            String invitedEmail,
+            Role role,
+            String inviterName,
+            String inviterEmail,
+            String acceptUrl,
+            LocalDateTime expiresAt
+    ) {
+        String safeName = escapeHtml(invitedName != null && !invitedName.isBlank() ? invitedName : "Administrator");
+        String safeEmail = escapeHtml(invitedEmail != null ? invitedEmail : "");
+        String safeInviterName = escapeHtml(inviterName != null && !inviterName.isBlank() ? inviterName : "FleetOps Super Admin");
+        String safeInviterEmail = escapeHtml(inviterEmail != null ? inviterEmail : "");
+        String roleDisplay = formatRoleDisplay(role != null ? role : Role.ADMIN);
+        String expiryDisplay = expiresAt != null ? DATE_FORMATTER.format(expiresAt) : "48 hours from receipt";
+        String safeUrl = escapeHtml(acceptUrl != null ? acceptUrl : "");
+        int currentYear = Year.now().getValue();
+
+        String content = String.format("""
+                <div style="display:inline-block;padding:6px 12px;border-radius:9999px;background-color:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:16px;">
+                  Administrator Invitation
+                </div>
+                <h1 style="margin:0 0 12px 0;font-size:22px;font-weight:700;color:#172554;">You are invited to join FleetOps</h1>
+                <p style="margin:0 0 18px 0;font-size:15px;line-height:1.65;color:#475569;">
+                  Hello <strong>%s</strong>, <strong>%s</strong> (%s) has invited you to activate an administrator account on <strong>FleetOps</strong>.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%%" style="margin-bottom:22px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;">
+                  <tr>
+                    <td style="padding:16px 20px;font-size:13px;line-height:1.7;color:#1E293B;">
+                      <div><strong>Assigned Role:</strong> %s</div>
+                      <div><strong>Account Email:</strong> %s</div>
+                      <div><strong>Invitation Expires:</strong> %s</div>
+                    </td>
+                  </tr>
+                </table>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px 0;">
+                  <tr>
+                    <td align="center" style="border-radius:10px;background-color:#1D4ED8;">
+                      <a href="%s" target="_blank" style="display:inline-block;padding:13px 24px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">
+                        Accept or Review Invitation
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 12px 0;font-size:12px;line-height:1.6;color:#64748B;">
+                  If the button does not work, copy and paste this link into your browser:<br />
+                  <a href="%s" style="color:#1D4ED8;word-break:break-all;">%s</a>
+                </p>
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#64748B;">
+                  This single-use link is bound to <strong>%s</strong>. You can accept and set your password or decline the invitation on the linked page. If you were not expecting this invitation, simply decline it or ignore this email.
+                </p>
+                """,
+                safeName, safeInviterName, safeInviterEmail,
+                escapeHtml(roleDisplay), safeEmail, escapeHtml(expiryDisplay),
+                safeUrl, safeUrl, safeUrl, safeEmail
+        );
+
+        String htmlBody = wrapWithFleetOpsLayout(
+                "Enterprise Administrator Access",
+                "You have been invited as a " + roleDisplay + " on FleetOps.",
+                content,
+                "FleetOps Identity & Access Management",
+                currentYear
+        );
+
+        String textBody = """
+                FleetOps Administrator Invitation
+
+                Hello %s,
+
+                %s (%s) has invited you to join FleetOps as %s.
+                Account Email: %s
+                Expires: %s
+
+                Accept or decline this invitation using the single-use link below:
+                %s
+
+                If you were not expecting this invitation, you may decline it from the link or disregard this email.
+                """.formatted(
+                invitedName != null ? invitedName : "Administrator",
+                inviterName != null ? inviterName : "FleetOps Super Admin",
+                inviterEmail != null ? inviterEmail : "",
+                roleDisplay,
+                invitedEmail != null ? invitedEmail : "",
+                expiryDisplay,
+                acceptUrl != null ? acceptUrl : ""
+        );
+
+        return new RenderedEmail("FleetOps – You're Invited as " + roleDisplay, htmlBody, textBody);
+    }
+
     public String buildRoleSpecificSummary(Role role) {
         if (role == null) {
             return "Your FleetOps account has been successfully created.";
         }
         return switch (role) {
+            case SUPER_ADMIN -> "Your FleetOps Super Administrator account has been successfully created with full platform governance permissions.";
             case ADMIN -> "Your FleetOps administrator account has been successfully created.";
             case DISPATCHER -> "Your FleetOps dispatcher account has been successfully created. You can now coordinate shipments and delivery operations according to your permissions.";
             case DRIVER -> "Your FleetOps driver account has been successfully created. You can now access your assigned deliveries and driver portal.";
@@ -849,6 +941,7 @@ public class EmailTemplateService {
     private String formatRoleDisplay(Role role) {
         if (role == null) return "Driver";
         return switch (role) {
+            case SUPER_ADMIN -> "Super Administrator (SUPER_ADMIN)";
             case ADMIN -> "Administrator (ADMIN)";
             case DISPATCHER -> "Dispatcher (DISPATCHER)";
             case DRIVER -> "Driver (DRIVER)";

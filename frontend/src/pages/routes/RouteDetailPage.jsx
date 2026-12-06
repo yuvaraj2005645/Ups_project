@@ -11,8 +11,6 @@ import {
   CheckCircle2,
   XCircle
 } from "lucide-react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
-import L from "leaflet";
 import { routeService } from "../../services/routeService";
 import { vehicleService } from "../../services/vehicleService";
 import { driverService } from "../../services/driverService";
@@ -21,29 +19,10 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { Breadcrumb } from "../../components/Breadcrumb";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
+import { CorridorRouteMap } from "../../components/maps/CorridorRouteMap";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
-
-const createIcon = (color, label) =>
-  L.divIcon({
-    className: "custom-leaflet-pin",
-    html: `<div style="
-      background-color: ${color};
-      color: white;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: bold;
-      font-size: 11px;
-      box-shadow: 0 3px 6px rgba(0,0,0,0.3);
-      border: 2px solid white;
-    ">${label}</div>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14]
-  });
 
 export const RouteDetailPage = () => {
   const { id } = useParams();
@@ -114,11 +93,15 @@ export const RouteDetailPage = () => {
 
   const handleAssignResources = async () => {
     if (!id) return;
+    if (!assignDriverId || !assignVehicleId) {
+      error("Selection Required", "Select both an eligible driver and an available vehicle before assigning.");
+      return;
+    }
     setIsAssigning(true);
     try {
       await routeService.assign(id, {
-        driverId: assignDriverId || null,
-        vehicleId: assignVehicleId || null,
+        driverId: assignDriverId,
+        vehicleId: assignVehicleId,
         shipmentIds: assignShipmentIds
       });
       success("Route Assigned", "Driver, vehicle, and shipments synced with route.");
@@ -177,33 +160,27 @@ export const RouteDetailPage = () => {
   }
 
   const stops = route.stops || [];
-  const hasOrigin = Number(route.originLat) !== 0 && Number(route.originLng) !== 0;
-  const validStops = stops.filter((s) => Number(s.lat) !== 0 && Number(s.lng) !== 0);
   const lastStop = stops[stops.length - 1];
-  const polylineCoords = [
-    ...(hasOrigin ? [[Number(route.originLat), Number(route.originLng)]] : []),
-    ...validStops.map((s) => [Number(s.lat), Number(s.lng)])
-  ];
-  const mapCenter = polylineCoords[0] || [13.0827, 80.2707];
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       <Breadcrumb items={[{ label: "Routes", path: "/routes" }, { label: route.name }]} />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
+        <div className="flex items-start sm:items-center space-x-3 min-w-0">
           <button
             onClick={() => navigate("/routes")}
-            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+            aria-label="Back to Routes"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
-            <div className="flex items-center space-x-3">
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">{route.name}</h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight break-words">{route.name}</h2>
               <StatusBadge status={route.status} type="route" />
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 break-words">
               {route.originName || route.originAddress} &rarr; {lastStop?.city || route.destinationAddress || "Multiple stops"}
             </p>
           </div>
@@ -254,61 +231,33 @@ export const RouteDetailPage = () => {
 
       {/* Route Map */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-            <Navigation className="w-4 h-4 text-primary" />
+            <Navigation className="w-4 h-4 text-primary shrink-0" />
             <span>Interactive Route Map</span>
           </div>
-          <div className="flex items-center space-x-3 text-xs">
-            <span className="flex items-center space-x-1 text-emerald-600 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-              <span>Start</span>
+          {route.departureTime && (
+            <span className="text-xs font-semibold text-slate-600">
+              Departure: {route.departureTime}
+              {route.estimatedCompletionTime ? ` • Est. Completion: ${route.estimatedCompletionTime}` : ""}
             </span>
-            <span className="flex items-center space-x-1 text-blue-600 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-              <span>Stop</span>
-            </span>
-            <span className="flex items-center space-x-1 text-rose-600 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
-              <span>Final</span>
-            </span>
-          </div>
+          )}
         </div>
-        <div className="h-96 w-full relative z-0">
-          <MapContainer center={mapCenter} zoom={8} scrollWheelZoom={false} className="h-full w-full">
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            {hasOrigin && (
-              <Marker position={[Number(route.originLat), Number(route.originLng)]} icon={createIcon("#10B981", "H")}>
-                <Popup>
-                  <div className="text-xs">
-                    <p className="font-bold">Origin Hub</p>
-                    <p>{route.originName || route.originAddress}</p>
-                  </div>
-                </Popup>
-              </Marker>
-            )}
-            {validStops.map((stop, index) => (
-              <Marker
-                key={index}
-                position={[Number(stop.lat), Number(stop.lng)]}
-                icon={createIcon(
-                  index === validStops.length - 1 ? "#EF4444" : "#2563EB",
-                  String(stop.sequence || index + 1)
-                )}
-              >
-                <Popup>
-                  <div className="text-xs">
-                    <p className="font-bold">Stop #{stop.sequence || index + 1} – {stop.city}</p>
-                    <p>{stop.address}</p>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
-            {polylineCoords.length > 1 && <Polyline positions={polylineCoords} color="#2563EB" weight={4} opacity={0.8} />}
-          </MapContainer>
+        <div className="p-4">
+          <CorridorRouteMap
+            origin={{
+              name: route.originName || "Origin Hub",
+              address: route.originAddress || "",
+              lat: route.originLat,
+              lng: route.originLng
+            }}
+            stops={stops.map((stop, idx) => ({
+              ...stop,
+              sequence: stop.sequence || idx + 1,
+              isExisting: true
+            }))}
+            heightClass="h-64 sm:h-80 lg:h-96"
+          />
         </div>
       </div>
 
@@ -390,10 +339,10 @@ export const RouteDetailPage = () => {
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Vehicle</p>
               {vehicle ? (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
-                  <div>
-                    <p className="font-mono font-bold text-xs text-slate-900">{vehicle.registrationNumber}</p>
-                    <p className="text-[11px] text-slate-400">{vehicle.manufacturer} {vehicle.model}</p>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-xs text-slate-900 truncate">{vehicle.registrationNumber}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{vehicle.manufacturer} {vehicle.model}</p>
                   </div>
                   <StatusBadge status={vehicle.status} type="vehicle" />
                 </div>
@@ -404,10 +353,10 @@ export const RouteDetailPage = () => {
             <div className="pt-2 border-t border-slate-100">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Driver</p>
               {driver ? (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-xs text-slate-900">{driver.name}</p>
-                    <p className="text-[11px] text-slate-400">{driver.phone}</p>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs text-slate-900 truncate">{driver.name}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{driver.phone}</p>
                   </div>
                   <StatusBadge status={driver.status} type="driver" />
                 </div>
@@ -419,11 +368,14 @@ export const RouteDetailPage = () => {
 
           {/* Assign / Reassign Control */}
           {route.status !== "COMPLETED" && route.status !== "CANCELLED" && (
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                <UserCheck className="w-4 h-4 text-primary" />
-                <span>Assign / Reassign Dispatch</span>
-              </h3>
+            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                  <UserCheck className="w-4 h-4 text-primary" />
+                  <span>Assign / Reassign Dispatch</span>
+                </h3>
+                <ContextualHelpButton topicId="dispatcher-verified-drivers" label="Help" />
+              </div>
               <div className="space-y-3 text-xs">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Driver</label>
@@ -433,11 +385,15 @@ export const RouteDetailPage = () => {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                   >
                     <option value="">-- Unassigned --</option>
-                    {driversList.map((d) => (
-                      <option key={d.id} value={d.id} disabled={(d.status === "ON_LEAVE" || d.status === "INACTIVE") && d.id !== route.driverId}>
-                        {d.name} ({d.status})
-                      </option>
-                    ))}
+                    {driversList.map((d) => {
+                      const unverified = d.verificationStatus && d.verificationStatus !== "VERIFIED";
+                      const inactive = d.status === "ON_LEAVE" || d.status === "INACTIVE";
+                      return (
+                        <option key={d.id} value={d.id} disabled={(unverified || inactive) && d.id !== route.driverId}>
+                          {d.name} ({unverified ? `Unverified: ${d.verificationStatus}` : d.status})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>

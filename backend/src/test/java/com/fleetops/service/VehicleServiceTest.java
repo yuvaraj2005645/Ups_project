@@ -4,6 +4,7 @@ import com.fleetops.dto.AllocateVehicleRequest;
 import com.fleetops.dto.VehicleRecommendationResponse;
 import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.model.Shipment;
+import com.fleetops.model.ShipmentStatus;
 import com.fleetops.model.Vehicle;
 import com.fleetops.model.VehicleStatus;
 import com.fleetops.model.VehicleType;
@@ -155,6 +156,33 @@ public class VehicleServiceTest {
         assertEquals(0.0, vehicle.getCurrentWeightKg());
         assertEquals(0.0, vehicle.getCurrentVolumeM3());
         assertEquals(VehicleStatus.AVAILABLE, vehicle.getStatus());
+        verify(vehicleRepository).save(vehicle);
+    }
+
+    @Test
+    @DisplayName("ConfirmAllocation should reject terminal shipments")
+    void confirmAllocationRejectsTerminalShipment() {
+        shipment.setStatus(ShipmentStatus.DELIVERED);
+        when(shipmentRepository.findById("SH-1001")).thenReturn(Optional.of(shipment));
+
+        assertThrows(BusinessRuleException.class,
+                () -> vehicleService.confirmAllocation("VH-001", "SH-1001"));
+        verify(vehicleRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("AdjustAllocatedLoad enforces vehicle max capacity and updates current load")
+    void adjustAllocatedLoadChecksCapacity() {
+        vehicle.setCurrentWeightKg(900.0);
+        vehicle.setCurrentVolumeM3(9.0);
+        when(vehicleRepository.findByIdWithLock("VH-001")).thenReturn(Optional.of(vehicle));
+
+        assertThrows(BusinessRuleException.class,
+                () -> vehicleService.adjustAllocatedLoad("VH-001", 200.0, 0.0));
+
+        vehicleService.adjustAllocatedLoad("VH-001", 50.0, 0.5);
+        assertEquals(950.0, vehicle.getCurrentWeightKg());
+        assertEquals(9.5, vehicle.getCurrentVolumeM3());
         verify(vehicleRepository).save(vehicle);
     }
 }

@@ -545,6 +545,8 @@ public class DemoDataSeedService {
             double weightKg = 140.0 + ((idx * 37) % 420);
             double volumeM3 = Math.round((weightKg / 145.0) * 10.0) / 10.0;
 
+            double[] deliveryCoords = resolveCustomerCityCoords(cust.getCity(), idx);
+
             Shipment sh = Shipment.builder()
                     .id(shId)
                     .customerId(cust.getId())
@@ -553,8 +555,8 @@ public class DemoDataSeedService {
                     .pickupLat(originWh.getLat())
                     .pickupLng(originWh.getLng())
                     .deliveryAddress(cust.getAddress() + ", " + cust.getCity())
-                    .deliveryLat(12.9716 + ((idx % 5) * 0.25))
-                    .deliveryLng(77.5946 + ((idx % 5) * 0.22))
+                    .deliveryLat(deliveryCoords[0])
+                    .deliveryLng(deliveryCoords[1])
                     .packageDescription(packages[(idx - 1) % packages.length])
                     .weightKg(weightKg)
                     .volumeM3(volumeM3)
@@ -798,6 +800,24 @@ public class DemoDataSeedService {
         if (address == null || !address.contains(",")) return "Chennai";
         String[] parts = address.split(",");
         return parts[parts.length - 1].trim();
+    }
+
+    private double[] resolveCustomerCityCoords(String city, int idx) {
+        String c = city != null ? city.trim().toLowerCase(Locale.ROOT) : "";
+        boolean even = (idx % 2 == 0);
+        return switch (c) {
+            case "chennai" -> even ? new double[]{13.0067, 80.2206} : new double[]{13.1143, 80.1548};
+            case "bengaluru", "bangalore" -> even ? new double[]{13.0285, 77.5197} : new double[]{12.8399, 77.6770};
+            case "vellore" -> even ? new double[]{12.8995, 79.1380} : new double[]{12.9165, 79.1325};
+            case "hyderabad" -> even ? new double[]{17.4865, 78.4480} : new double[]{17.2543, 78.4048};
+            case "coimbatore" -> even ? new double[]{11.0168, 76.9558} : new double[]{11.0698, 77.0928};
+            case "salem" -> even ? new double[]{11.6521, 78.1579} : new double[]{11.6643, 78.1460};
+            case "tiruchirappalli", "trichy" -> even ? new double[]{10.8224, 78.6869} : new double[]{10.7905, 78.7047};
+            case "madurai" -> even ? new double[]{9.9391, 78.1422} : new double[]{9.8551, 78.0211};
+            case "hosur" -> even ? new double[]{12.7409, 77.8253} : new double[]{12.7285, 77.8130};
+            case "mumbai" -> even ? new double[]{19.1136, 72.8697} : new double[]{19.2813, 73.0483};
+            default -> new double[]{13.0827, 80.2707};
+        };
     }
 
     private record SeedShipmentsResult(int insertedCount, List<Shipment> seededShipments) {}

@@ -98,6 +98,9 @@ public class ShipmentController {
     ) {
         Shipment shipment = shipmentService.getById(id);
         assertDriverOwnsShipment(userDetails, shipment);
+        if (isDriver(userDetails) && request.getStatus() == ShipmentStatus.DELIVERED) {
+            throw new com.fleetops.exception.BusinessRuleException("Drivers must submit Proof of Delivery to mark a shipment as DELIVERED.");
+        }
         String updatedBy = userDetails != null ? userDetails.getUsername() : "SYSTEM";
         Shipment updated = shipmentService.updateStatus(id, request.getStatus(), request.getRemarks(), updatedBy);
         return ResponseEntity.ok(ApiResponse.ok("Shipment status updated to " + request.getStatus(), updated));

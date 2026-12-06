@@ -51,6 +51,7 @@ import { InteractiveChartCard } from "../../components/analytics/InteractiveChar
 import { ExpandedChartView } from "../../components/analytics/ExpandedChartView";
 import { PIE_COLORS } from "../../components/analytics/chartRegistry";
 import { subscribeOpsSync } from "../../utils/opsSync";
+import { HowFleetOpsWorks } from "../../components/help/HowFleetOpsWorks";
 
 const DEFAULT_OVERVIEW = {
   totalShipments: 0,
@@ -101,7 +102,7 @@ export const AdminDashboard = () => {
   const isAdmin = hasRole("ADMIN");
   const navigate = useNavigate();
 
-  const [dateRange, setDateRange] = useState("today");
+  const [dateRange, setDateRange] = useState("week");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [loading, setLoading] = useState(true);
@@ -226,6 +227,7 @@ export const AdminDashboard = () => {
         .filter(([, count]) => Number(count) > 0)
         .map(([status, count]) => ({ status: status.replaceAll("_", " "), count: Number(count) }))
     : [];
+  const statusPieTotal = statusPieData.reduce((sum, item) => sum + Number(item.count || 0), 0);
 
   const shipmentActivityData = Array.isArray(overview?.shipmentActivityData)
     ? overview.shipmentActivityData
@@ -365,11 +367,11 @@ export const AdminDashboard = () => {
       ) : (
         <div className="space-y-6">
           {/* Header & Controls */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight break-words">
                     {isAdmin ? "Enterprise Operations Control Center" : "Dispatch Operations Dashboard"}
                   </h2>
                   <span
@@ -393,12 +395,12 @@ export const AdminDashboard = () => {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={() => fetchDashboardData({ silent: true })}
                   disabled={refreshing}
-                  className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-60"
+                  className="px-3 py-2 min-h-[38px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-60"
                   title="Refresh live operational metrics"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-blue-600" : ""}`} />
@@ -408,13 +410,13 @@ export const AdminDashboard = () => {
                 <button
                   type="button"
                   onClick={() => setAssistantOpen(true)}
-                  className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-500/20 transition-all flex items-center gap-1.5"
+                  className="px-3.5 py-2 min-h-[38px] bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-500/20 transition-all flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Ask AI Assistant</span>
                 </button>
 
-                <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold border border-slate-200/70">
+                <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl text-xs font-semibold border border-slate-200/70 max-w-full">
                   {[
                     { key: "today", label: "Today" },
                     { key: "week", label: "This Week" },
@@ -425,7 +427,7 @@ export const AdminDashboard = () => {
                       key={tab.key}
                       type="button"
                       onClick={() => setDateRange(tab.key)}
-                      className={`px-3 py-1.5 rounded-lg transition-all ${
+                      className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-lg transition-all ${
                         dateRange === tab.key
                           ? "bg-white text-slate-900 shadow-sm"
                           : "text-slate-600 hover:text-slate-900"
@@ -468,9 +470,9 @@ export const AdminDashboard = () => {
             )}
           </div>
 
-          {/* TOP 10 KPI CARDS (Strict 5-column x 2-row grid on desktop) */}
+          {/* TOP 10 KPI CARDS (Strict 5-column x 2-row grid on desktop, adapts on mobile/tablet) */}
           <section aria-label="Primary Fleet KPIs" data-testid="top-kpi-grid">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
               {topKpis.map((kpi) => (
                 <div
                   key={kpi.title}
@@ -489,21 +491,24 @@ export const AdminDashboard = () => {
             </div>
           </section>
 
+          {/* HOW FLEETOPS WORKS — GUIDED WORKFLOW SEQUENCE */}
+          <HowFleetOpsWorks overview={overview} isAdmin={isAdmin} />
+
           {/* SECTION 1: OPERATIONS OVERVIEW */}
-          <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+          <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-base font-bold text-slate-900">Operations Overview</h3>
                 <p className="text-xs text-slate-500">
                   Live daily dispatch pulse and selected-period summary ({overview?.resolvedRangeLabel || "Today"})
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold shrink-0">
                 Period: {overview?.resolvedRangeLabel || dateRange.toUpperCase()}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
               <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70">
                 <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Shipments Today</p>
                 <p className="text-xl font-bold text-slate-900 mt-1">{overview?.shipmentsToday ?? 0}</p>
@@ -564,7 +569,7 @@ export const AdminDashboard = () => {
               <h3 className="text-base font-bold text-slate-900">Shipment Analytics</h3>
               <p className="text-xs text-slate-500">Dispatch volume trajectory and lifecycle status distribution</p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
               <InteractiveChartCard
                 chartId="shipment-activity"
                 title="Shipment Activity Trend"
@@ -600,7 +605,7 @@ export const AdminDashboard = () => {
                 chartId="shipment-status"
                 title="Shipment Status Distribution"
                 subtitle="Current lifecycle breakdown across consignments"
-                badge={`${overview?.allTimeTotalShipments ?? overview?.totalShipments ?? 0} Total`}
+                badge={`${statusPieTotal} Total`}
                 badgeTone="blue"
                 heightClass="h-[210px]"
                 onSelect={handleSelectChart}
@@ -611,9 +616,9 @@ export const AdminDashboard = () => {
                       <Pie
                         data={statusPieData}
                         cx="50%"
-                        cy="45%"
-                        innerRadius={42}
-                        outerRadius={68}
+                        cy="44%"
+                        innerRadius="42%"
+                        outerRadius="68%"
                         paddingAngle={3}
                         dataKey="count"
                         nameKey="status"
@@ -643,7 +648,7 @@ export const AdminDashboard = () => {
               <h3 className="text-base font-bold text-slate-900">Fleet &amp; Delivery Analytics</h3>
               <p className="text-xs text-slate-500">Vehicle weight vs. volume capacity load and monthly fulfillment throughput</p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
               <InteractiveChartCard
                 chartId="vehicle-utilization"
                 title="Vehicle Capacity Utilization"
@@ -710,7 +715,7 @@ export const AdminDashboard = () => {
               <h3 className="text-base font-bold text-slate-900">Route &amp; Driver Performance</h3>
               <p className="text-xs text-slate-500">Schedule adherence across active/completed corridors and driver fulfillment counts</p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
               <InteractiveChartCard
                 chartId="route-performance"
                 title="Route Performance Overview"
@@ -747,7 +752,7 @@ export const AdminDashboard = () => {
                 subtitle="Total vs. successful deliveries per driver (ratings shown only when recorded)"
                 badge={`${overview?.totalDrivers ?? 0} Drivers`}
                 badgeTone="emerald"
-                heightClass="h-[210px]"
+                heightClass="h-[245px] sm:h-[210px]"
                 onSelect={handleSelectChart}
               >
                 {driverPerformanceData.length > 0 ? (
@@ -766,7 +771,7 @@ export const AdminDashboard = () => {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-100 shrink-0">
+                    <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-100 shrink-0">
                       {driverPerformanceData.slice(0, 3).map((d) => (
                         <div key={d.driverId || d.name} className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 text-[11px] flex items-center justify-between gap-1">
                           <span className="font-semibold text-slate-700 truncate">{d.fullName || d.name}</span>
@@ -794,11 +799,11 @@ export const AdminDashboard = () => {
           {/* SECTION 5 & 6: RECENT ACTIVITY + PENDING OPERATIONAL ACTIONS */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Section 5: Recent Operational Activity */}
-            <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-blue-600" />
-                  <div>
+            <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden min-w-0">
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Activity className="w-4 h-4 text-blue-600 shrink-0" />
+                  <div className="min-w-0">
                     <h3 className="text-sm font-bold text-slate-900">Recent Operational Activity</h3>
                     <p className="text-xs text-slate-500">Latest audit events, dispatch updates, and deliveries</p>
                   </div>
@@ -806,7 +811,7 @@ export const AdminDashboard = () => {
                 <button
                   type="button"
                   onClick={() => navigate("/audit-logs")}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 py-1.5 px-2 rounded-lg hover:bg-blue-50 shrink-0"
                 >
                   <span>Full Log</span>
                   <ChevronRight className="w-3.5 h-3.5" />

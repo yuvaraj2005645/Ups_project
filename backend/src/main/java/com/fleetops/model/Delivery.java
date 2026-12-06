@@ -26,7 +26,7 @@ public class Delivery {
     private String vehicleId;
     @Column(name="route_id")
     private String routeId;
-    @Column(name="destination_address")
+    @Column(name="destination_address", columnDefinition = "TEXT")
     private String destinationAddress;
     @Column(name="destination_city")
     private String destinationCity;
@@ -42,14 +42,15 @@ public class Delivery {
     private String receiverPhone;
     @Column(name="receiver_relationship")
     private String receiverRelationship;
+    @Column(columnDefinition = "TEXT")
     private String remarks;
-    @Column(name="proof_photo_base64")
+    @Column(name="proof_photo_base64", columnDefinition = "TEXT")
     private String proofPhotoBase64;
-    @Column(name="signature_base64")
+    @Column(name="signature_base64", columnDefinition = "TEXT")
     private String signatureBase64;
     @Column(name="created_at")
     private LocalDateTime createdAt;
-    @Column(name="failure_reason")
+    @Column(name="failure_reason", columnDefinition = "TEXT")
     private String failureReason;
     @Column(name="gps_lat")
     private Double gpsLat;
@@ -59,7 +60,7 @@ public class Delivery {
     private Integer customerRating;
     @Column(name="customer_feedback")
     private String customerFeedback;
-    @Column(name="customer_feedback_remarks")
+    @Column(name="customer_feedback_remarks", columnDefinition = "TEXT")
     private String customerFeedbackRemarks;
 
     @Version

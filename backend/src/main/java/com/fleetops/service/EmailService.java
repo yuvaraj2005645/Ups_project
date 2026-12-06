@@ -250,6 +250,60 @@ public class EmailService {
         }
     }
 
+    public EmailDispatchResult sendAdminInvitationEmail(
+            String toEmail,
+            String invitedName,
+            com.fleetops.model.Role role,
+            String inviterName,
+            String inviterEmail,
+            String invitationLink,
+            java.time.LocalDateTime expiresAt
+    ) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return EmailDispatchResult.failed();
+        }
+        if (!isConfigured()) {
+            log.warn("[FleetOps Email Service] SMTP unavailable; skipping admin invitation email to {}.", toEmail);
+            return EmailDispatchResult.unavailable();
+        }
+        EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAdminInvitationEmail(
+                invitedName,
+                toEmail,
+                role,
+                inviterName,
+                inviterEmail,
+                invitationLink,
+                expiresAt
+        );
+        try {
+            dispatchMultipartEmail(toEmail, "FleetOps Access Governance", rendered);
+            log.info("[FleetOps Email Service] Admin invitation email dispatched to {} ({}).", toEmail, role);
+            return EmailDispatchResult.sent();
+        } catch (Exception e) {
+            log.error("[FleetOps Email Service] Failed sending admin invitation email to {}: {}", toEmail, e.getMessage());
+            return EmailDispatchResult.failed();
+        }
+    }
+
+    public String resolveInvitationUrl(String rawToken) {
+        String encodedToken = java.net.URLEncoder.encode(rawToken, java.nio.charset.StandardCharsets.UTF_8);
+        String base = resolveAppBaseUrl();
+        if (!base.isBlank()) {
+            return base + "/accept-invitation?token=" + encodedToken;
+        }
+        return "http://localhost:5173/accept-invitation?token=" + encodedToken;
+    }
+
+    private String resolveAppBaseUrl() {
+        if (appBaseUrl != null && !appBaseUrl.isBlank()) {
+            return appBaseUrl.trim().replaceAll("/+$", "");
+        }
+        if (loginUrl != null && !loginUrl.isBlank()) {
+            return loginUrl.trim().replaceAll("/login/?$", "").replaceAll("/+$", "");
+        }
+        return "";
+    }
+
     public String resolveLoginUrl() {
         if (loginUrl != null && !loginUrl.isBlank()) {
             return loginUrl.trim();

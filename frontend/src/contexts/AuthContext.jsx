@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { authService } from "../services/authService";
 
-const AuthContext = createContext(void 0);
+export const AuthContext = createContext(void 0);
 
 const readStoredToken = () =>
   localStorage.getItem("fleetops_token") || sessionStorage.getItem("fleetops_token");
@@ -86,10 +86,13 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(() => {
+    if (token) {
+      authService.logout?.()?.catch(() => {});
+    }
     setToken(null);
     setUser(null);
     clearAllSessionStorage();
-  }, []);
+  }, [token]);
 
   const updateUser = useCallback((updatedUser) => {
     setUser(updatedUser);
@@ -101,10 +104,16 @@ export const AuthProvider = ({ children }) => {
     const normalizeRole = (r) =>
       typeof r === "string" ? r.trim().toUpperCase().replace(/^ROLE_/, "") : "";
     const currentRole = normalizeRole(user.role);
+    const matchesTarget = (target) => {
+      const normalizedTarget = normalizeRole(target);
+      if (!normalizedTarget) return false;
+      if (currentRole === normalizedTarget) return true;
+      return currentRole === "SUPER_ADMIN" && normalizedTarget === "ADMIN";
+    };
     if (Array.isArray(role)) {
-      return role.some((r) => normalizeRole(r) === currentRole);
+      return role.some(matchesTarget);
     }
-    return currentRole === normalizeRole(role);
+    return matchesTarget(role);
   }, [user?.role]);
 
   const contextValue = useMemo(

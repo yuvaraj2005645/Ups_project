@@ -50,9 +50,7 @@ public class WarehouseController {
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ApiResponse<List<Shipment>>> getWarehouseShipments(@PathVariable String id) {
         warehouseService.getById(id);
-        List<Shipment> list = shipmentRepository.findAll().stream()
-                .filter(s -> id.equalsIgnoreCase(s.getWarehouseId()))
-                .toList();
+        List<Shipment> list = shipmentRepository.findByWarehouseId(id);
         return ResponseEntity.ok(ApiResponse.ok(list));
     }
 

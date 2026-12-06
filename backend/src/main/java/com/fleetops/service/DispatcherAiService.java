@@ -86,9 +86,12 @@ public class DispatcherAiService {
                 .sorted(Comparator.comparingDouble(v -> (v.getMaxWeightKg() - v.getCurrentWeightKg()) - neededWeight))
                 .collect(Collectors.toList());
 
-        // Find candidate drivers
+        // Find candidate verified drivers
+        LocalDate today = LocalDate.now();
         List<Driver> availableDrivers = driverRepository.findAll().stream()
                 .filter(d -> d.getStatus() == DriverStatus.AVAILABLE || d.getStatus() == DriverStatus.ASSIGNED)
+                .filter(d -> d.getVerificationStatus() == null || d.getVerificationStatus() == DriverVerificationStatus.VERIFIED)
+                .filter(d -> d.getLicenseExpiry() == null || d.getLicenseExpiry().isAfter(today))
                 .collect(Collectors.toList());
 
         List<DeliveryRecoveryDtos.RecoverySuggestion> suggestions = new ArrayList<>();
@@ -181,6 +184,10 @@ public class DispatcherAiService {
         // Validate vehicle capacity if new vehicle requested
         if (request.getNewVehicleId() != null && !request.getNewVehicleId().isBlank()) {
             boolean alreadyOnTargetVehicle = oldVehicleId != null && oldVehicleId.equalsIgnoreCase(request.getNewVehicleId());
+            if (!alreadyOnTargetVehicle && oldVehicleId != null && !oldVehicleId.isBlank()
+                    && oldVehicleId.compareTo(request.getNewVehicleId()) < 0) {
+                vehicleRepository.findByIdWithLock(oldVehicleId);
+            }
             Vehicle newVehicle = vehicleRepository.findByIdWithLock(request.getNewVehicleId())
                     .orElseGet(() -> vehicleService.getById(request.getNewVehicleId()));
 
@@ -201,7 +208,9 @@ public class DispatcherAiService {
 
                 newVehicle.setCurrentWeightKg(newVehicle.getCurrentWeightKg() + shipment.getWeightKg());
                 newVehicle.setCurrentVolumeM3(newVehicle.getCurrentVolumeM3() + shipment.getVolumeM3());
-                newVehicle.setStatus(VehicleStatus.ASSIGNED);
+                if (newVehicle.getStatus() == VehicleStatus.AVAILABLE) {
+                    newVehicle.setStatus(VehicleStatus.ASSIGNED);
+                }
                 vehicleRepository.save(newVehicle);
             }
             shipment.setVehicleId(newVehicle.getId());
@@ -211,6 +220,13 @@ public class DispatcherAiService {
             Driver newDriver = driverRepository.findById(request.getNewDriverId())
                     .orElseThrow(() -> new ResourceNotFoundException("Target recovery driver not found with ID: " + request.getNewDriverId()));
 
+            if (newDriver.getVerificationStatus() != null
+                    && newDriver.getVerificationStatus() != DriverVerificationStatus.VERIFIED) {
+                throw new BusinessRuleException("Target recovery driver " + newDriver.getName() + " is not verified (" + newDriver.getVerificationStatus() + ")");
+            }
+            if (newDriver.getLicenseExpiry() != null && !newDriver.getLicenseExpiry().isAfter(LocalDate.now())) {
+                throw new BusinessRuleException("Target recovery driver " + newDriver.getName() + " has an expired license");
+            }
             if (newDriver.getStatus() == DriverStatus.ON_LEAVE || newDriver.getStatus() == DriverStatus.INACTIVE) {
                 throw new BusinessRuleException("Target recovery driver " + newDriver.getName() + " is currently " + newDriver.getStatus());
             }
@@ -223,16 +239,59 @@ public class DispatcherAiService {
             shipment.setDriverId(newDriver.getId());
         }
 
-        shipment.setStatus(ShipmentStatus.ASSIGNED);
+        // Detach stale route linkage when recovery changes the shipment's driver/vehicle off the old route
+        if (shipment.getRouteId() != null && !shipment.getRouteId().isBlank() && routeRepository != null) {
+            routeRepository.findById(shipment.getRouteId()).ifPresent(oldRoute -> {
+                boolean driverMatches = shipment.getDriverId() == null || oldRoute.getDriverId() == null
+                        || shipment.getDriverId().equalsIgnoreCase(oldRoute.getDriverId());
+                boolean vehicleMatches = shipment.getVehicleId() == null || oldRoute.getVehicleId() == null
+                        || shipment.getVehicleId().equalsIgnoreCase(oldRoute.getVehicleId());
+                if (!driverMatches || !vehicleMatches) {
+                    if (oldRoute.getShipmentIds() != null) {
+                        oldRoute.getShipmentIds().removeIf(sid -> shipment.getId().equalsIgnoreCase(sid));
+                    }
+                    if (oldRoute.getStops() != null) {
+                        oldRoute.getStops().removeIf(stop -> shipment.getId().equalsIgnoreCase(stop.getShipmentId()));
+                        for (int i = 0; i < oldRoute.getStops().size(); i++) {
+                            oldRoute.getStops().get(i).setSequence(i + 1);
+                        }
+                    }
+                    oldRoute.setUpdatedAt(LocalDateTime.now());
+                    routeRepository.save(oldRoute);
+                    shipment.setRouteId(null);
+                }
+            });
+        }
+
+        if (shipment.getStatus() == ShipmentStatus.PENDING || shipment.getStatus() == ShipmentStatus.SCHEDULED
+                || shipment.getStatus() == ShipmentStatus.DELAYED || shipment.getStatus() == ShipmentStatus.FAILED_DELIVERY) {
+            shipment.setStatus(ShipmentStatus.ASSIGNED);
+        }
         shipment.setUpdatedAt(LocalDateTime.now());
         shipmentRepository.save(shipment);
 
-        if (shipmentHistoryRepository != null && oldStatus != ShipmentStatus.ASSIGNED) {
+        if (deliveryRepository != null) {
+            deliveryRepository.findByShipmentId(shipment.getId()).ifPresent(d -> {
+                if (d.getStatus() != DeliveryStatus.DELIVERED && d.getStatus() != DeliveryStatus.RETURNED) {
+                    if (d.getStatus() == DeliveryStatus.FAILED && shipment.getStatus() == ShipmentStatus.ASSIGNED) {
+                        d.setStatus(DeliveryStatus.SCHEDULED);
+                        d.setFailureReason(null);
+                        d.setDeliveryDate(null);
+                    }
+                    d.setDriverId(shipment.getDriverId());
+                    d.setVehicleId(shipment.getVehicleId());
+                    d.setRouteId(shipment.getRouteId());
+                    deliveryRepository.save(d);
+                }
+            });
+        }
+
+        if (shipmentHistoryRepository != null && oldStatus != shipment.getStatus()) {
             shipmentHistoryRepository.save(ShipmentHistory.builder()
                     .id("SH-HIST-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                     .shipmentId(shipment.getId())
                     .fromStatus(oldStatus)
-                    .toStatus(ShipmentStatus.ASSIGNED)
+                    .toStatus(shipment.getStatus())
                     .remarks("AI Recovery plan applied by " + dispatcherEmail)
                     .updatedBy(dispatcherEmail)
                     .timestamp(LocalDateTime.now())
@@ -248,12 +307,20 @@ public class DispatcherAiService {
                         (request.getRemarks() != null ? ". Remarks: " + request.getRemarks() : "")
         );
 
+        String targetDriverUserId = null;
+        if (shipment.getDriverId() != null) {
+            targetDriverUserId = driverRepository.findById(shipment.getDriverId())
+                    .map(Driver::getUserId)
+                    .filter(uid -> uid != null && !uid.isBlank())
+                    .orElse(null);
+        }
+
         notificationService.addNotification(
                 NotificationType.DRIVER_ASSIGNED,
                 "Recovery Action Approved",
                 "Shipment " + shipment.getId() + " reassigned to Driver " + request.getNewDriverId() + " following recovery approval.",
                 shipment.getId(),
-                null
+                targetDriverUserId
         );
 
         return shipment;
@@ -370,8 +437,7 @@ public class DispatcherAiService {
             final String targetDriverId = driver.getId();
             // Check if driver has active route scheduled on same date
             if (request.getScheduledDate() != null) {
-                List<Route> existingRoutes = routeRepository.findAll().stream()
-                        .filter(r -> targetDriverId.equalsIgnoreCase(r.getDriverId()))
+                List<Route> existingRoutes = routeRepository.findByDriverId(targetDriverId).stream()
                         .filter(r -> request.getScheduledDate().equals(r.getScheduledDate()))
                         .filter(r -> r.getStatus() == RouteStatus.PLANNED || r.getStatus() == RouteStatus.ACTIVE)
                         .filter(r -> request.getRouteId() == null || !r.getId().equalsIgnoreCase(request.getRouteId()))

@@ -165,12 +165,12 @@ export const ForgotPasswordPage = () => {
 
   return (
     <div
-      className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-5 py-12"
+      className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-3.5 sm:px-5 py-6 sm:py-12"
       style={{ fontFamily: "'Inter', sans-serif" }}
     >
       {/* Brand */}
-      <div className="flex items-center gap-3 mb-8">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#1D4ED8] to-[#2563EB] flex items-center justify-center font-black text-white text-base shadow-lg shadow-blue-500/20">
+      <div className="flex items-center gap-3 mb-6 sm:mb-8">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#1D4ED8] to-[#2563EB] flex items-center justify-center font-black text-white text-base shadow-lg shadow-blue-500/20 shrink-0">
           FO
         </div>
         <div>
@@ -186,11 +186,11 @@ export const ForgotPasswordPage = () => {
       >
         <div className="h-1.5 w-full rounded-t-3xl bg-gradient-to-r from-[#1D4ED8] to-[#2563EB]" />
 
-        <div className="px-8 py-8">
+        <div className="px-5 py-6 sm:px-8 sm:py-8">
           {/* Back link */}
           <Link
             to="/login"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors mb-6"
+            className="inline-flex items-center gap-1.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors mb-5"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Sign In
@@ -198,7 +198,7 @@ export const ForgotPasswordPage = () => {
 
           {/* Stepper progress */}
           {step < 4 && (
-            <div className="flex items-center justify-between mb-6 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-6 px-0.5">
               {[
                 { s: 1, label: "Email" },
                 { s: 2, label: "Verify OTP" },
@@ -207,9 +207,9 @@ export const ForgotPasswordPage = () => {
                 const isCurrent = step === s;
                 const isDone = step > s;
                 return (
-                  <div key={s} className="flex items-center gap-2">
+                  <div key={s} className="flex items-center gap-1.5 min-w-0">
                     <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition-all ${
                         isDone
                           ? "bg-emerald-500 text-white"
                           : isCurrent
@@ -220,7 +220,7 @@ export const ForgotPasswordPage = () => {
                       {isDone ? "✓" : s}
                     </div>
                     <span
-                      className={`text-xs font-semibold ${
+                      className={`text-[11px] sm:text-xs font-semibold whitespace-nowrap ${
                         isCurrent
                           ? "text-blue-600"
                           : isDone
@@ -230,7 +230,7 @@ export const ForgotPasswordPage = () => {
                     >
                       {label}
                     </span>
-                    {s < 3 && <div className="w-6 h-0.5 bg-slate-200" />}
+                    {s < 3 && <div className="hidden min-[380px]:block w-3 sm:w-6 h-0.5 bg-slate-200 shrink-0" />}
                   </div>
                 );
               })}
@@ -347,10 +347,10 @@ export const ForgotPasswordPage = () => {
                       onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                       placeholder="123456"
                       autoFocus
-                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-lg font-mono font-bold tracking-[0.4em] placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 outline-none transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 text-center"
+                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-base sm:text-lg font-mono font-bold tracking-[0.25em] sm:tracking-[0.4em] placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 outline-none transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 text-center"
                     />
                   </div>
-                  <div className="flex items-center justify-between text-xs px-1 mt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1 mt-2">
                     <span className="text-slate-500">Validity:</span>
                     {otpExpirySeconds > 0 ? (
                       <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md border border-blue-100 flex items-center gap-1.5">

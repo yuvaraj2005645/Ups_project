@@ -31,7 +31,7 @@ public class BreakdownReport {
     @Column(name = "issue_type", nullable = false)
     private BreakdownIssueType issueType;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String description;
 
     @Column(name = "location_text")
@@ -40,14 +40,14 @@ public class BreakdownReport {
     private Double lat;
     private Double lng;
 
-    @Column(name = "photo_data")
+    @Column(name = "photo_data", columnDefinition = "TEXT")
     private String photoData;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private BreakdownStatus status;
 
-    @Column(name = "dispatcher_notes")
+    @Column(name = "dispatcher_notes", columnDefinition = "TEXT")
     private String dispatcherNotes;
 
     @Column(name = "reported_at", nullable = false)
@@ -55,4 +55,8 @@ public class BreakdownReport {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
 }

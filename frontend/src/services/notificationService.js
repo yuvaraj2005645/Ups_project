@@ -13,6 +13,6 @@ export const notificationService = {
   },
   getUnreadCount: async () => {
     const res = await api.get("/notifications/unread-count");
-    return res.data.data.count;
+    return res.data?.data?.count ?? 0;
   }
 };

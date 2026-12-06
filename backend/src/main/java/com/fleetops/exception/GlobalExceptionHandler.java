@@ -87,11 +87,25 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException.class
     })
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(Exception ex) {
-        String msg = ex instanceof HttpMessageNotReadableException
-                ? "Invalid or malformed JSON request body"
-                : (ex.getMessage() != null && !ex.getMessage().isBlank() ? ex.getMessage() : "Invalid request parameter");
+        String msg;
+        if (ex instanceof HttpMessageNotReadableException) {
+            msg = "Invalid or malformed JSON request body";
+        } else if (ex.getMessage() != null && ex.getMessage().contains("No enum constant")) {
+            msg = "Invalid enum value provided in request.";
+        } else {
+            msg = (ex.getMessage() != null && !ex.getMessage().isBlank()) ? ex.getMessage() : "Invalid request parameter";
+        }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(msg));
+    }
+
+    @ExceptionHandler({
+            org.springframework.web.context.request.async.AsyncRequestTimeoutException.class,
+            org.springframework.web.context.request.async.AsyncRequestNotUsableException.class
+    })
+    public ResponseEntity<Void> handleAsyncTimeout(Exception ex) {
+        log.debug("Async/SSE stream closed cleanly: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -121,9 +135,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        log.warn("Data integrity constraint violation: {}", ex.getMostSpecificCause().getMessage());
+        String causeMsg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
+        log.warn("Data integrity constraint violation: {}", causeMsg);
+        String lower = causeMsg != null ? causeMsg.toLowerCase() : "";
+        String userMessage;
+        if (lower.contains("license_number")) {
+            userMessage = "This driving license number is already registered to another driver.";
+        } else if (lower.contains("drivers_email") || lower.contains("users_email")) {
+            userMessage = "An account with this email address already exists.";
+        } else if (lower.contains("value too long") || lower.contains("22001")) {
+            userMessage = "Submitted input or uploaded document exceeds the allowed size limit.";
+        } else {
+            userMessage = "Operation conflicts with existing records or database constraints.";
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiResponse.error("Operation conflicts with existing records or database constraints."));
+                .body(ApiResponse.error(userMessage));
     }
 
     @ExceptionHandler(Exception.class)

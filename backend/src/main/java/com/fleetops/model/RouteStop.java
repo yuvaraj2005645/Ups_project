@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -29,6 +31,9 @@ public class RouteStop {
 
     @Column(name = "estimated_arrival")
     private String estimatedArrival;
+
+    @Column(name = "actual_arrival")
+    private LocalDateTime actualArrival;
 
     @Enumerated(EnumType.STRING)
     private StopStatus status; // PENDING, ARRIVED, COMPLETED, SKIPPED

@@ -16,6 +16,7 @@ const LoginPage = lazyNamed(() => import("./pages/auth/LoginPage"), "LoginPage")
 const RegisterPage = lazyNamed(() => import("./pages/auth/RegisterPage"), "RegisterPage");
 const ForgotPasswordPage = lazyNamed(() => import("./pages/auth/ForgotPasswordPage"), "ForgotPasswordPage");
 const ResetPasswordPage = lazyNamed(() => import("./pages/auth/ResetPasswordPage"), "ResetPasswordPage");
+const AcceptInvitationPage = lazyNamed(() => import("./pages/auth/AcceptInvitationPage"), "AcceptInvitationPage");
 const AdminDashboard = lazyNamed(() => import("./pages/dashboard/AdminDashboard"), "AdminDashboard");
 const ShipmentListPage = lazyNamed(() => import("./pages/shipments/ShipmentListPage"), "ShipmentListPage");
 const CreateShipmentPage = lazyNamed(() => import("./pages/shipments/CreateShipmentPage"), "CreateShipmentPage");
@@ -34,6 +35,7 @@ const RouteListPage = lazyNamed(() => import("./pages/routes/RouteListPage"), "R
 const CreateRoutePage = lazyNamed(() => import("./pages/routes/CreateRoutePage"), "CreateRoutePage");
 const RouteDetailPage = lazyNamed(() => import("./pages/routes/RouteDetailPage"), "RouteDetailPage");
 const RouteOptimizationPage = lazyNamed(() => import("./pages/routes/RouteOptimizationPage"), "RouteOptimizationPage");
+const ShipmentAssignmentWizardPage = lazyNamed(() => import("./pages/operations/ShipmentAssignmentWizardPage"), "ShipmentAssignmentWizardPage");
 const CustomerListPage = lazyNamed(() => import("./pages/customers/CustomerListPage"), "CustomerListPage");
 const CustomerDetailPage = lazyNamed(() => import("./pages/customers/CustomerDetailPage"), "CustomerDetailPage");
 const WarehouseListPage = lazyNamed(() => import("./pages/warehouses/WarehouseListPage"), "WarehouseListPage");
@@ -47,7 +49,6 @@ const SettingsPage = lazyNamed(() => import("./pages/settings/SettingsPage"), "S
 const ProfilePage = lazyNamed(() => import("./pages/profile/ProfilePage"), "ProfilePage");
 const DriverDashboard = lazyNamed(() => import("./pages/driver-portal/DriverDashboard"), "DriverDashboard");
 const DriverDeliveriesPage = lazyNamed(() => import("./pages/driver-portal/DriverDeliveriesPage"), "DriverDeliveriesPage");
-const DriverProofOfDeliveryPage = lazyNamed(() => import("./pages/driver-portal/DriverProofOfDeliveryPage"), "DriverProofOfDeliveryPage");
 const DriverProfilePage = lazyNamed(() => import("./pages/driver-portal/DriverProfilePage"), "DriverProfilePage");
 const CompleteDriverProfilePage = lazyNamed(() => import("./pages/driver-portal/CompleteDriverProfilePage"), "CompleteDriverProfilePage");
 const MyShipments = lazyNamed(() => import("./pages/driver-portal/MyShipments"), "MyShipments");
@@ -58,12 +59,12 @@ const ProofOfDelivery = lazyNamed(() => import("./pages/driver-portal/ProofOfDel
 const DeliveryHistory = lazyNamed(() => import("./pages/driver-portal/DeliveryHistory"), "DeliveryHistory");
 
 const RootRedirect = () => {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { hasRole, isAuthenticated, isLoading } = useAuth();
   if (isLoading) return null;
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
-  if (user?.role === "DRIVER") {
+  if (hasRole("DRIVER")) {
     return <Navigate to="/driver/dashboard" replace />;
   }
   return <Navigate to="/dashboard" replace />;
@@ -83,6 +84,7 @@ export const App = () => {
                   <Route path="/register" element={<RegisterPage />} />
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
                 </Route>
 
                 {/* Smart Root Index Redirect */}
@@ -122,6 +124,7 @@ export const App = () => {
                   <Route path="/routes/new" element={<CreateRoutePage />} />
                   <Route path="/routes/optimize" element={<RouteOptimizationPage />} />
                   <Route path="/routes/:id" element={<RouteDetailPage />} />
+                  <Route path="/assign-shipments" element={<ShipmentAssignmentWizardPage />} />
 
                   {/* Customer Accounts */}
                   <Route path="/customers" element={<CustomerListPage />} />
@@ -177,18 +180,19 @@ export const App = () => {
                 <Route
                   path="/driver"
                   element={
-                    <PrivateRoute allowedRoles={["DRIVER", "ADMIN"]}>
+                    <PrivateRoute allowedRoles={["DRIVER"]}>
                       <DriverLayout />
                     </PrivateRoute>
                   }
                 >
+                  <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<DriverDashboard />} />
                   <Route path="shipments" element={<MyShipments />} />
                   <Route path="route" element={<MyRoute />} />
                   <Route path="navigate" element={<RouteNavigation />} />
                   <Route path="update-status" element={<UpdateStatus />} />
                   <Route path="pod" element={<ProofOfDelivery />} />
-                  <Route path="pod/:id" element={<DriverProofOfDeliveryPage />} />
+                  <Route path="pod/:id" element={<ProofOfDelivery />} />
                   <Route path="history" element={<DeliveryHistory />} />
                   <Route path="deliveries" element={<DriverDeliveriesPage />} />
                   <Route path="notifications" element={<NotificationListPage />} />

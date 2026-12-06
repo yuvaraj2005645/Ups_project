@@ -13,6 +13,7 @@ export const StatusBadge = ({
     case "SUCCESS":
     case "VERIFIED":
     case "APPROVED":
+    case "ACCEPTED":
     case "PASS":
     case "PASSED":
     case "RESOLVED":
@@ -27,6 +28,7 @@ export const StatusBadge = ({
     case "IN_TRANSIT":
     case "ON_DELIVERY":
     case "HIGH":
+    case "ARRIVED":
     case "PENDING_VERIFICATION":
     case "NEEDS_ATTENTION":
     case "ACKNOWLEDGED":
@@ -43,6 +45,8 @@ export const StatusBadge = ({
     case "URGENT":
     case "DANGER":
     case "REJECTED":
+    case "EXPIRED":
+    case "REVOKED":
     case "OPEN":
       style = "bg-rose-50 text-rose-700 border-rose-200";
       break;
@@ -50,6 +54,7 @@ export const StatusBadge = ({
     case "ENTERPRISE":
       style = "bg-purple-50 text-purple-700 border-purple-200";
       break;
+    case "SKIPPED":
     case "PENDING":
     case "PROFILE_INCOMPLETE":
     case "CANCELLED":
@@ -62,6 +67,6 @@ export const StatusBadge = ({
   }
   const formattedLabel = status.toLowerCase().split("_").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
   return <span
-    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${style} ${className}`}
-  ><span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-70" />{formattedLabel}</span>;
+    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0 ${style} ${className}`}
+  ><span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-70 shrink-0" />{formattedLabel}</span>;
 };

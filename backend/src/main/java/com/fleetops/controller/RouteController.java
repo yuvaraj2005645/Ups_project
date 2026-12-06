@@ -89,6 +89,15 @@ public class RouteController {
         return ResponseEntity.ok(ApiResponse.ok("Route optimized successfully", response));
     }
 
+    @PostMapping("/compatibility")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<List<RouteCompatibilityDtos.RouteCompatibilityItem>>> evaluateRouteCompatibility(
+            @RequestBody RouteCompatibilityDtos.CompatibilityRequest request
+    ) {
+        List<RouteCompatibilityDtos.RouteCompatibilityItem> report = routeService.evaluateCompatibility(request);
+        return ResponseEntity.ok(ApiResponse.ok("Route compatibility evaluated", report));
+    }
+
     @PostMapping("/assign")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ApiResponse<Route>> assignRoute(@Valid @RequestBody AssignRouteRequest request) {

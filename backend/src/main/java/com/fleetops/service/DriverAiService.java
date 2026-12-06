@@ -1,11 +1,7 @@
 package com.fleetops.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fleetops.ai.AiClient;
 import com.fleetops.ai.AiMetadata;
 import com.fleetops.dto.ai.*;
-import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.*;
 import com.fleetops.repository.DeliveryRepository;
@@ -22,8 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -40,12 +34,15 @@ public class DriverAiService {
     private final ShipmentService shipmentService;
     private final NotificationService notificationService;
     private final DriverService driverService;
-    private final AiClient aiClient;
-    private final ObjectMapper objectMapper;
 
-    private static final Pattern SHIPMENT_PATTERN = Pattern.compile("\\bSH-[0-9A-Z-]+\\b", Pattern.CASE_INSENSITIVE);
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fleetops.repository.UserRepository userRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardEventService dashboardEventService;
 
     public Driver getDriverForUser(String userEmail, String requestedDriverId) {
+        boolean isPrivilegeStaff = false;
         if (userEmail != null && !userEmail.isBlank()) {
             Driver ownDriver = driverService.findByEmail(userEmail);
             if (ownDriver != null) {
@@ -55,8 +52,15 @@ public class DriverAiService {
                 }
                 return ownDriver;
             }
+            if (userRepository != null) {
+                User user = userRepository.findByEmailIgnoreCase(userEmail.trim()).orElse(null);
+                if (user != null && user.getRole() != null && (user.getRole().isAdminLevel() || user.getRole() == Role.DISPATCHER)) {
+                    isPrivilegeStaff = true;
+                }
+            }
         }
-        if (requestedDriverId != null && !requestedDriverId.isBlank()) {
+        boolean hasPrivilegeOrUnresolvedStaff = isPrivilegeStaff || (userRepository == null);
+        if (hasPrivilegeOrUnresolvedStaff && requestedDriverId != null && !requestedDriverId.isBlank()) {
             Driver d = driverRepository.findById(requestedDriverId).orElse(null);
             if (d != null) return d;
         }
@@ -64,8 +68,9 @@ public class DriverAiService {
     }
 
     public void assertDriverOwnsShipment(Driver driver, Shipment shipment) {
-        if (driver != null && shipment.getDriverId() != null && !shipment.getDriverId().equalsIgnoreCase(driver.getId())) {
-            throw new AccessDeniedException("Driver " + driver.getName() + " is not assigned to shipment " + shipment.getId());
+        if (driver == null || shipment == null || shipment.getDriverId() == null
+                || !shipment.getDriverId().equalsIgnoreCase(driver.getId())) {
+            throw new AccessDeniedException("You are not assigned to shipment " + (shipment != null ? shipment.getId() : ""));
         }
     }
 
@@ -76,15 +81,13 @@ public class DriverAiService {
     public DriverDayPlanResponse getDayPlan(String userEmail, String driverId) {
         Driver driver = getDriverForUser(userEmail, driverId);
 
-        // Fetch shipments assigned to this driver
-        List<Shipment> driverShipments = shipmentRepository.findAll().stream()
-                .filter(s -> driver.getId().equalsIgnoreCase(s.getDriverId()))
+        // Fetch shipments assigned to this driver directly using indexed query
+        List<Shipment> driverShipments = shipmentRepository.findByDriverId(driver.getId()).stream()
                 .filter(s -> s.getStatus() != ShipmentStatus.CANCELLED && s.getStatus() != ShipmentStatus.RETURNED)
                 .collect(Collectors.toList());
 
-        // Fetch route assigned to this driver
-        List<Route> routes = routeRepository.findAll().stream()
-                .filter(r -> driver.getId().equalsIgnoreCase(r.getDriverId()))
+        // Fetch routes assigned to this driver directly using indexed query
+        List<Route> routes = routeRepository.findByDriverId(driver.getId()).stream()
                 .sorted(Comparator.comparing(Route::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .collect(Collectors.toList());
 
@@ -215,154 +218,7 @@ public class DriverAiService {
     }
 
     // ========================================================
-    // B. Voice-Based Delivery Updates
-    // ========================================================
-    public VoiceUpdateDtos.ParseResponse parseVoiceUpdate(VoiceUpdateDtos.ParseRequest request, String userEmail) {
-        Driver driver = getDriverForUser(userEmail, request.getDriverId());
-        String text = request.getSpeechText() != null ? request.getSpeechText().trim() : "";
-
-        String extractedShipmentId = null;
-        ShipmentStatus proposedStatus = null;
-        String remarks = null;
-        boolean aiUsed = false;
-
-        // Try extracting with AI if available
-        if (aiClient.isAvailable() && text.length() > 5) {
-            String sys = "You are a logistics voice command parser. The user is a delivery driver speaking a delivery update. " +
-                    "Return ONLY valid JSON with keys: shipmentId (string or null), " +
-                    "proposedStatus (one of: PENDING, SCHEDULED, ASSIGNED, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, FAILED_DELIVERY, DELAYED, CANCELLED, RETURNED, or null), " +
-                    "remarks (string).";
-            String prompt = "Driver speech: \"" + text + "\". Extract the shipment ID and status update.";
-            Optional<String> aiRes = aiClient.prompt(sys, prompt);
-            if (aiRes.isPresent()) {
-                try {
-                    String clean = aiRes.get().replaceAll("```json", "").replaceAll("```", "").trim();
-                    JsonNode node = objectMapper.readTree(clean);
-                    if (node.hasNonNull("shipmentId")) {
-                        extractedShipmentId = node.get("shipmentId").asText().toUpperCase();
-                    }
-                    if (node.hasNonNull("proposedStatus")) {
-                        try {
-                            proposedStatus = ShipmentStatus.valueOf(node.get("proposedStatus").asText().toUpperCase());
-                        } catch (IllegalArgumentException ignored) {}
-                    }
-                    if (node.hasNonNull("remarks")) {
-                        remarks = node.get("remarks").asText();
-                    }
-                    aiUsed = true;
-                } catch (Exception e) {
-                    log.debug("AI output was not valid JSON, using deterministic parser fallback: {}", e.getMessage());
-                }
-            }
-        }
-
-        // Deterministic regex & keyword fallback
-        if (extractedShipmentId == null) {
-            Matcher m = SHIPMENT_PATTERN.matcher(text);
-            if (m.find()) {
-                extractedShipmentId = m.group().toUpperCase();
-            } else {
-                // If no ID mentioned, check driver's single active out-for-delivery or in-transit shipment
-                List<Shipment> active = shipmentRepository.findAll().stream()
-                        .filter(s -> driver.getId().equalsIgnoreCase(s.getDriverId()))
-                        .filter(s -> s.getStatus() == ShipmentStatus.OUT_FOR_DELIVERY || s.getStatus() == ShipmentStatus.IN_TRANSIT)
-                        .collect(Collectors.toList());
-                if (active.size() == 1) {
-                    extractedShipmentId = active.get(0).getId();
-                }
-            }
-        }
-
-        if (proposedStatus == null) {
-            String lower = text.toLowerCase();
-            if (lower.contains("delivered") || lower.contains("completed") || lower.contains("handed over") || lower.contains("drop done")) {
-                proposedStatus = ShipmentStatus.DELIVERED;
-            } else if (lower.contains("unavailable") || lower.contains("could not deliver") || lower.contains("failed") || lower.contains("nobody home") || lower.contains("door locked") || lower.contains("refused")) {
-                proposedStatus = ShipmentStatus.FAILED_DELIVERY;
-            } else if (lower.contains("out for delivery") || lower.contains("out for drop") || lower.contains("on the way")) {
-                proposedStatus = ShipmentStatus.OUT_FOR_DELIVERY;
-            } else if (lower.contains("delayed") || lower.contains("traffic") || lower.contains("puncture") || lower.contains("breakdown")) {
-                proposedStatus = ShipmentStatus.DELAYED;
-            } else if (lower.contains("in transit") || lower.contains("transit") || lower.contains("departed")) {
-                proposedStatus = ShipmentStatus.IN_TRANSIT;
-            }
-        }
-
-        if (remarks == null) {
-            remarks = "Voice update: \"" + text + "\"";
-        }
-
-        Shipment shipment = extractedShipmentId != null ? shipmentRepository.findById(extractedShipmentId).orElse(null) : null;
-        ShipmentStatus currentStatus = shipment != null ? shipment.getStatus() : null;
-
-        boolean validTransition = false;
-        String validationMessage;
-        List<String> allowedTransitions = new ArrayList<>();
-
-        if (shipment == null) {
-            validationMessage = extractedShipmentId != null
-                    ? "Shipment " + extractedShipmentId + " was not found in the FleetOps registry."
-                    : "Could not identify which shipment this voice update refers to. Please specify shipment ID (e.g. SH-1001).";
-        } else {
-            // Verify driver permissions
-            if (driver != null && shipment.getDriverId() != null && !driver.getId().equalsIgnoreCase(shipment.getDriverId())) {
-                validationMessage = "Shipment " + shipment.getId() + " is assigned to another driver (" + shipment.getDriverId() + "). You are only authorized to update your own assignments.";
-            } else {
-                Set<ShipmentStatus> allowed = shipmentService.getAllowedTransitions(currentStatus);
-                allowedTransitions = allowed.stream().map(Enum::name).collect(Collectors.toList());
-
-                if (proposedStatus == null) {
-                    validationMessage = "Identified shipment " + shipment.getId() + ", but could not determine the proposed status from speech. Allowed next transitions: " + allowedTransitions;
-                } else if (currentStatus == proposedStatus) {
-                    validationMessage = "Shipment " + shipment.getId() + " is already in status " + currentStatus + ". No change needed.";
-                } else if (allowed.contains(proposedStatus)) {
-                    validTransition = true;
-                    validationMessage = "Proposed transition from " + currentStatus + " to " + proposedStatus + " is valid. Driver review and confirmation required before saving.";
-                } else {
-                    validationMessage = "Cannot transition from " + currentStatus + " to " + proposedStatus + ". Allowed transitions for this shipment: " + allowedTransitions;
-                }
-            }
-        }
-
-        return VoiceUpdateDtos.ParseResponse.builder()
-                .originalTranscript(text)
-                .identifiedShipmentId(extractedShipmentId)
-                .currentStatus(currentStatus)
-                .proposedStatus(proposedStatus)
-                .remarks(remarks)
-                .validTransition(validTransition)
-                .validationMessage(validationMessage)
-                .allowedTransitions(allowedTransitions)
-                .confirmationRequired(true)
-                .metadata(AiMetadata.builder()
-                        .provider(aiUsed ? aiClient.getProviderName() : "FleetOps Speech NLP Engine")
-                        .model(aiUsed ? aiClient.getModelName() : "voice-nlp-regex-v1")
-                        .executionMode(aiUsed ? "AI_MODEL" : "DETERMINISTIC_ENGINE")
-                        .dataBasis("Driver audio transcript and shipment state machine")
-                        .prototypeEstimate(false)
-                        .generatedAt(LocalDateTime.now())
-                        .build())
-                .build();
-    }
-
-    public Shipment confirmVoiceUpdate(VoiceUpdateDtos.ConfirmRequest request, String userEmail) {
-        if (request.getShipmentId() == null || request.getConfirmedStatus() == null) {
-            throw new BusinessRuleException("Shipment ID and confirmed status are required");
-        }
-
-        Driver driver = getDriverForUser(userEmail, null);
-        Shipment shipment = shipmentService.getById(request.getShipmentId());
-        assertDriverOwnsShipment(driver, shipment);
-
-        String remarks = request.getRemarks() != null && !request.getRemarks().isBlank()
-                ? request.getRemarks()
-                : "Voice status update confirmed by driver " + driver.getName();
-
-        return shipmentService.updateStatus(shipment.getId(), request.getConfirmedStatus(), remarks, "DRIVER");
-    }
-
-    // ========================================================
-    // C. Delivery Exception Assistant
+    // B. Delivery Exception Assistant
     // ========================================================
     public ExceptionAssistantDtos.ReportResponse reportException(ExceptionAssistantDtos.ReportRequest request, String userEmail) {
         Driver driver = getDriverForUser(userEmail, null);
@@ -421,6 +277,9 @@ public class DriverAiService {
                 shipment.getId(),
                 null // Broadcast to dispatchers/admin
         );
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("DELIVERY_EXCEPTION", shipment.getId());
+        }
 
         return ExceptionAssistantDtos.ReportResponse.builder()
                 .shipmentId(shipment.getId())
@@ -502,14 +361,11 @@ public class DriverAiService {
     public DriverSafetyFatigueResponse getSafetyAndFatigueAlerts(String userEmail, String driverId) {
         Driver driver = getDriverForUser(userEmail, driverId);
 
-        List<Shipment> shipments = shipmentRepository.findAll().stream()
-                .filter(s -> driver.getId().equalsIgnoreCase(s.getDriverId()))
+        List<Shipment> shipments = shipmentRepository.findByDriverId(driver.getId()).stream()
                 .filter(s -> s.getStatus() != ShipmentStatus.CANCELLED && s.getStatus() != ShipmentStatus.RETURNED)
                 .collect(Collectors.toList());
 
-        List<Route> routes = routeRepository.findAll().stream()
-                .filter(r -> driver.getId().equalsIgnoreCase(r.getDriverId()))
-                .collect(Collectors.toList());
+        List<Route> routes = routeRepository.findByDriverId(driver.getId());
 
         Route activeRoute = routes.stream()
                 .filter(r -> r.getStatus() == RouteStatus.ACTIVE || r.getStatus() == RouteStatus.PLANNED)

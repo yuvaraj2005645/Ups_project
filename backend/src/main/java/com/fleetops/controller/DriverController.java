@@ -62,7 +62,7 @@ public class DriverController {
         if (userDetails == null) {
             return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
         }
-        Driver driver = driverService.findByEmail(userDetails.getUsername());
+        Driver driver = resolveOrProvisionDriver(userDetails.getUsername());
         if (driver == null) {
             return ResponseEntity.status(404).body(ApiResponse.error("Driver profile not found for this account"));
         }
@@ -78,7 +78,7 @@ public class DriverController {
         if (userDetails == null) {
             return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
         }
-        Driver driver = driverService.findByEmail(userDetails.getUsername());
+        Driver driver = resolveOrProvisionDriver(userDetails.getUsername());
         if (driver == null) {
             return ResponseEntity.status(404).body(ApiResponse.error("Driver profile not found for this account"));
         }
@@ -95,13 +95,21 @@ public class DriverController {
         if (userDetails == null) {
             return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
         }
-        Driver driver = driverService.findByEmail(userDetails.getUsername());
+        Driver driver = resolveOrProvisionDriver(userDetails.getUsername());
         if (driver == null) {
             return ResponseEntity.status(404).body(ApiResponse.error("Driver profile not found for this account"));
         }
         request.setSubmitForVerification(true);
         Driver updated = driverService.updateMyProfile(driver.getId(), request);
         return ResponseEntity.ok(ApiResponse.ok("Credentials submitted for Admin verification", updated));
+    }
+
+    private Driver resolveOrProvisionDriver(String username) {
+        Driver driver = driverService.findByEmail(username);
+        if (driver != null) {
+            return driver;
+        }
+        return driverService.provisionMissingDriverProfile(username);
     }
 
     @PatchMapping("/{id}/verify")

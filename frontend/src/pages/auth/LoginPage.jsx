@@ -203,7 +203,7 @@ export const LoginPage = () => {
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
                         aria-label={showPassword ? "Hide password" : "Show password"}
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -214,9 +214,9 @@ export const LoginPage = () => {
                   {/* Remember Me */}
                   {twoFactorStep && (
                     <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-2.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                          <Shield className="w-3.5 h-3.5 text-blue-600" />
+                          <Shield className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           Two-Factor Verification Code
                         </span>
                         <button
@@ -226,7 +226,7 @@ export const LoginPage = () => {
                             setOtp("");
                             setErrorMsg(null);
                           }}
-                          className="text-[11px] font-semibold text-blue-700 hover:underline"
+                          className="text-[11px] font-semibold text-blue-700 hover:underline py-1"
                         >
                           Use different credentials
                         </button>

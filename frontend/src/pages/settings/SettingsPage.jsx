@@ -76,7 +76,7 @@ export const SettingsPage = () => {
       </div>
       <form onSubmit={handleSave} className="space-y-6">
         {/* General Settings */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100">
             <Globe className="w-4 h-4 text-primary" />
             <span>Organization & Regional Defaults</span>
@@ -134,9 +134,9 @@ export const SettingsPage = () => {
         </div>
 
         {/* Fleet Thresholds & Compliance */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100">
-            <Bell className="w-4 h-4 text-primary" />
+            <Bell className="w-4 h-4 text-primary shrink-0" />
             <span>Telemetry Alerts & Thresholds</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -172,8 +172,8 @@ export const SettingsPage = () => {
                 Warns operations dispatchers when driver licenses have fewer days remaining.
               </p>
             </div>
-            <div className="sm:col-span-2 flex items-center justify-between pt-2">
-              <div>
+            <label className="sm:col-span-2 flex items-center justify-between gap-4 pt-2 cursor-pointer">
+              <div className="min-w-0">
                 <p className="font-semibold text-slate-700">Automated Operational Email Notifications</p>
                 <p className="text-[11px] text-slate-400">
                   Enable approval, OTP, and high-priority logistics email notifications.
@@ -183,16 +183,16 @@ export const SettingsPage = () => {
                 type="checkbox"
                 checked={Boolean(settings.emailNotifications)}
                 onChange={(e) => setSettings({ ...settings, emailNotifications: e.target.checked })}
-                className="h-4 w-4 accent-primary rounded"
+                className="h-5 w-5 accent-primary rounded shrink-0"
               />
-            </div>
+            </label>
           </div>
         </div>
 
         {/* Map Center Calibration */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100">
-            <Map className="w-4 h-4 text-primary" />
+            <Map className="w-4 h-4 text-primary shrink-0" />
             <span>Geographic Map Calibration</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
@@ -234,7 +234,7 @@ export const SettingsPage = () => {
           <button
             type="submit"
             disabled={isSaving}
-            className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 transition-all flex items-center space-x-2 disabled:opacity-50"
+            className="w-full sm:w-auto px-6 py-2.5 min-h-[42px] bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             {isSaving ? (
               <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

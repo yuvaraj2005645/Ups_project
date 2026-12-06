@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Camera,
@@ -19,13 +19,12 @@ import {
 } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
-import { customerService } from "../../services/customerService";
 import { deliveryService } from "../../services/deliveryService";
 import { driverService } from "../../services/driverService";
-import { shipmentService } from "../../services/shipmentService";
 import { aiService } from "../../services/aiService";
 import { SmartPodCheckerCard } from "../../components/ai/SmartPodCheckerCard";
-import { formatDate, formatDateTime, formatStatus, getStatusColor } from "../../utils/formatters";
+import { emitOpsSync, subscribeOpsSync } from "../../utils/opsSync";
+import { formatDateTime, formatStatus, getStatusColor } from "../../utils/formatters";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -56,6 +55,9 @@ function SummaryCard({ label, value, icon: Icon, tone }) {
 }
 
 export const ProofOfDelivery = () => {
+  const { id: routeDeliveryId } = useParams();
+  const [searchParams] = useSearchParams();
+  const requestedDeliveryId = routeDeliveryId || searchParams.get("deliveryId") || "";
   const navigate = useNavigate();
   const { success, error } = useToast();
   const canvasRef = useRef(null);
@@ -88,6 +90,9 @@ export const ProofOfDelivery = () => {
   const [customerFeedback, setCustomerFeedback] = useState("");
   const [customerFeedbackRemarks, setCustomerFeedbackRemarks] = useState("");
 
+  const recordsRef = useRef([]);
+  const customersRef = useRef({});
+
   const handleRunPodCheck = async () => {
     setCheckingPod(true);
     try {
@@ -103,23 +108,24 @@ export const ProofOfDelivery = () => {
       });
       setPodCheckResult(res);
     } catch (err) {
-      console.error("Smart POD check failed:", err);
+      error("Readiness Check Failed", getErrorMessage(err, "Could not analyze POD readiness."));
     } finally {
       setCheckingPod(false);
     }
   };
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     try {
-      const currentDriver = await driverService.getMe();
-      if (!currentDriver?.id) throw new Error("The driver profile response is missing an ID.");
-
-      const [assignedShipments, assignedDeliveries] = await Promise.all([
+      const [currentDriver, assignedShipments, assignedDeliveries] = await Promise.all([
+        driverService.getMe(),
         driverService.getMyShipments(),
         driverService.getMyDeliveries(),
       ]);
+      if (!currentDriver?.id) throw new Error("The driver profile response is missing an ID.");
       if (!Array.isArray(assignedShipments) || !Array.isArray(assignedDeliveries)) {
         throw new Error("The shipment or delivery API returned an invalid response.");
       }
@@ -128,37 +134,48 @@ export const ProofOfDelivery = () => {
       const enrichedDeliveries = assignedDeliveries.map((delivery) => {
         const shipment = shipmentsById[delivery.shipmentId] || {
           id: delivery.shipmentId,
-          customerName: delivery.receiverName,
+          customerName: delivery.customerName || delivery.receiverName,
+          customerPhone: delivery.receiverPhone,
           deliveryAddress: delivery.destinationAddress,
           status: delivery.status === "OUT_FOR_DELIVERY" ? "OUT_FOR_DELIVERY" : delivery.status,
         };
         return { ...delivery, shipment };
       });
 
-      const customerIds = [...new Set(assignedShipments.map((shipment) => shipment.customerId).filter(Boolean))];
-      const customerRecords = await Promise.all(
-        customerIds.map((id) => customerService.getById(id).catch(() => null))
-      );
-      const validCustomers = customerRecords.filter((customer) => customer?.id);
+      const customerMap = {};
+      assignedShipments.forEach((s) => {
+        if (s.customerId) {
+          customerMap[s.customerId] = { id: s.customerId, name: s.customerName, phone: s.customerPhone };
+        }
+      });
 
       const proofEligibleIds = enrichedDeliveries.filter(isEligibleForProof).map((delivery) => delivery.id);
+      recordsRef.current = enrichedDeliveries;
+      customersRef.current = customerMap;
       setDriver(currentDriver);
       setRecords(enrichedDeliveries);
-      setCustomers(Object.fromEntries(validCustomers.map((customer) => [customer.id, customer])));
-      setSelectedId((previous) => (
-        previous && proofEligibleIds.includes(previous) ? previous : proofEligibleIds[0] || ""
-      ));
+      setCustomers(customerMap);
+      setSelectedId((previous) => {
+        if (requestedDeliveryId && proofEligibleIds.includes(requestedDeliveryId)) {
+          return previous && proofEligibleIds.includes(previous) ? previous : requestedDeliveryId;
+        }
+        return previous && proofEligibleIds.includes(previous) ? previous : proofEligibleIds[0] || "";
+      });
     } catch (err) {
-      const message = getErrorMessage(err, "Could not load delivery records. Check your connection and retry.");
-      setLoadError(message);
-      error("Unable to load deliveries", message);
+      if (!silent) {
+        const message = getErrorMessage(err, "Could not load delivery records. Check your connection and retry.");
+        setLoadError(message);
+        error("Unable to load deliveries", message);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [error]);
+  }, [error, requestedDeliveryId]);
 
   useEffect(() => {
     fetchData();
+    const unsub = subscribeOpsSync(() => fetchData({ silent: true }), null, "/driver/stream");
+    return () => unsub();
   }, [fetchData]);
 
   const eligibleDeliveries = useMemo(
@@ -189,7 +206,7 @@ export const ProofOfDelivery = () => {
       setPhotoBase64("");
       setPhotoPreview("");
       if (canvasRef.current) {
-        canvasRef.current.getContext("2d").clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        canvasRef.current.getContext?.("2d")?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
       }
       return undefined;
     }
@@ -204,14 +221,18 @@ export const ProofOfDelivery = () => {
     setSignaturePreview("");
     setPhotoBase64("");
     setPhotoPreview("");
+    setPodCheckResult(null);
     if (canvasRef.current) {
-      canvasRef.current.getContext("2d").clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      const ctx = canvasRef.current.getContext?.("2d");
+      if (ctx) {
+        ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      }
     }
 
-    const shipment = records.find((delivery) => delivery.id === selectedId)?.shipment;
-    const selectedCustomer = shipment ? customers[shipment.customerId] : null;
+    const shipment = recordsRef.current.find((delivery) => delivery.id === selectedId)?.shipment;
+    const selectedCustomer = shipment ? customersRef.current[shipment.customerId] : null;
     setRecipientName(shipment?.customerName || selectedCustomer?.name || "");
-    setRecipientPhone(selectedCustomer?.phone || "");
+    setRecipientPhone(shipment?.customerPhone || selectedCustomer?.phone || "");
 
     deliveryService.getById(selectedId).then((delivery) => {
       if (!active) return;
@@ -227,11 +248,11 @@ export const ProofOfDelivery = () => {
     });
 
     return () => { active = false; };
-  }, [selectedId, records, customers, error]);
+  }, [selectedId, error]);
 
   const clearSignature = () => {
     const canvas = canvasRef.current;
-    if (canvas) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    canvas?.getContext?.("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     setHasSignature(false);
     setSignaturePreview("");
   };
@@ -364,8 +385,9 @@ export const ProofOfDelivery = () => {
         photoBase64,
         recipientName: recipientName.trim(),
       });
+      emitOpsSync("delivery", { id: selectedDelivery.id, shipmentId: selectedShipment.id, status: "DELIVERED" });
       success("Delivery completed", `Proof submitted for shipment ${selectedShipment.id}.`);
-      await fetchData();
+      await fetchData({ silent: true });
     } catch (err) {
       error("Proof submission failed", getErrorMessage(err, "The proof of delivery could not be submitted."));
     } finally {
@@ -543,10 +565,10 @@ export const ProofOfDelivery = () => {
                 </div>
               </section>
 
-              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><PenTool className="h-4 w-4 text-blue-600" /> Digital Signature <span className="text-rose-500">*</span></h3>
-                  <button type="button" onClick={clearSignature} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-rose-600">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><PenTool className="h-4 w-4 text-blue-600 shrink-0" /> Digital Signature <span className="text-rose-500">*</span></h3>
+                  <button type="button" onClick={clearSignature} className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors">
                     <RotateCcw className="h-3.5 w-3.5" /> Clear Signature
                   </button>
                 </div>
@@ -560,26 +582,26 @@ export const ProofOfDelivery = () => {
                     onPointerUp={stopDrawing}
                     onPointerCancel={stopDrawing}
                     onPointerLeave={stopDrawing}
-                    className="block h-40 w-full touch-none cursor-crosshair"
+                    className="block w-full aspect-[10/3] min-h-[120px] sm:min-h-[140px] touch-none cursor-crosshair"
                     aria-label="Draw recipient signature"
                   />
-                  {!hasSignature && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">Sign here using a mouse or touchscreen</span>}
+                  {!hasSignature && <span className="pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs sm:text-sm text-slate-400">Sign here using a mouse or touchscreen</span>}
                 </div>
                 <p className="text-xs text-slate-500">{hasSignature ? "Signature captured. Clear it to sign again." : "A signature is required before submitting."}</p>
-                {signaturePreview && <img src={signaturePreview} alt="Captured signature preview" className="max-h-24 rounded-lg border border-slate-200 bg-slate-50 p-2" />}
+                {signaturePreview && <img src={signaturePreview} alt="Captured signature preview" className="max-h-24 max-w-full rounded-lg border border-slate-200 bg-slate-50 p-2" />}
               </section>
 
-              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Camera className="h-4 w-4 text-blue-600" /> Delivery Photograph <span className="text-xs font-normal text-slate-500">(optional)</span></h3>
+              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+                <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900"><Camera className="h-4 w-4 text-blue-600 shrink-0" /> Delivery Photograph <span className="text-xs font-normal text-slate-500">(optional)</span></h3>
                 <div className="flex flex-wrap items-center gap-4">
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200">
-                    <Camera className="h-4 w-4" /> Upload Photograph
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-100 px-4 py-2.5 min-h-[40px] text-xs font-semibold text-slate-700 hover:bg-slate-200">
+                    <Camera className="h-4 w-4 shrink-0" /> Upload Photograph
                     <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} className="sr-only" />
                   </label>
                   {photoPreview && (
-                    <div className="relative">
+                    <div className="relative inline-block">
                       <img src={photoPreview} alt="Delivery photograph preview" className="h-24 w-24 rounded-xl border border-slate-200 object-cover" />
-                      <button type="button" aria-label="Remove photograph" onClick={() => { setPhotoBase64(""); setPhotoPreview(""); if (photoInputRef.current) photoInputRef.current.value = ""; }} className="absolute -right-2 -top-2 rounded-full bg-rose-500 p-1 text-white shadow">
+                      <button type="button" aria-label="Remove photograph" onClick={() => { setPhotoBase64(""); setPhotoPreview(""); if (photoInputRef.current) photoInputRef.current.value = ""; }} className="absolute -right-2 -top-2 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-full bg-rose-500 p-1 text-white shadow">
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -588,7 +610,7 @@ export const ProofOfDelivery = () => {
                 <p className="text-xs text-slate-500">JPG, PNG, or WebP, up to 5 MB. Photograph submission is optional.</p>
               </section>
 
-              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-900">Delivery Location & Customer Feedback</h3>
                   <button
@@ -609,22 +631,22 @@ export const ProofOfDelivery = () => {
                         () => error("GPS Error", "Could not detect current location.")
                       );
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 min-h-[36px] text-xs font-semibold text-blue-700 hover:bg-blue-100 max-w-full break-all"
                   >
-                    <MapPin className="h-3.5 w-3.5" />
-                    {gpsCoords.lat != null ? `GPS: ${gpsCoords.lat}, ${gpsCoords.lng}` : "Capture GPS Stamp"}
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    <span>{gpsCoords.lat != null ? `GPS: ${gpsCoords.lat}, ${gpsCoords.lng}` : "Capture GPS Stamp"}</span>
                   </button>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Customer Experience Rating (optional)">
-                    <div className="mt-1.5 flex items-center gap-1.5">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
                           key={star}
                           type="button"
                           onClick={() => setCustomerRating(star === customerRating ? 0 : star)}
-                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                          className={`rounded-lg border px-3 py-2 min-h-[36px] text-xs font-bold transition-colors ${
                             star <= customerRating
                               ? "border-amber-400 bg-amber-50 text-amber-700"
                               : "border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100"
@@ -661,7 +683,7 @@ export const ProofOfDelivery = () => {
                 </Field>
               </section>
 
-              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900">Delivery Confirmation</h3>
                 <Field label="Delivery Remarks">
                   <textarea rows={3} maxLength={500} value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Handover notes or other delivery details" className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
@@ -671,20 +693,20 @@ export const ProofOfDelivery = () => {
                   <p className="text-xs leading-relaxed text-slate-600">The backend records the official delivery date and time when this confirmation is submitted.</p>
                 </div>
                 <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-700">
-                  <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                  <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0" />
                   <span>I confirm that the package has been delivered to the named recipient and that the information provided is accurate.</span>
                 </label>
               </section>
 
               {/* AI Smart POD Readiness Verification */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-700">Smart Completeness Verification</span>
                   <button
                     type="button"
                     onClick={handleRunPodCheck}
                     disabled={checkingPod}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     {checkingPod ? "Verifying..." : "Check POD Readiness"}

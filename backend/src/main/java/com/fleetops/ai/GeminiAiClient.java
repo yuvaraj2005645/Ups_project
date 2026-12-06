@@ -68,7 +68,7 @@ public class GeminiAiClient implements AiClient {
         try {
             return invokeGemini(systemInstruction, userPrompt);
         } catch (Exception ex) {
-            log.warn("Gemini AI API call failed or timed out. Falling back to local deterministic engine: {}", ex.getMessage());
+            log.warn("Gemini AI API call failed or timed out ({}). Falling back to local deterministic engine.", ex.getClass().getSimpleName());
             return Optional.empty();
         }
     }
@@ -87,14 +87,14 @@ public class GeminiAiClient implements AiClient {
         } catch (AiProviderException ex) {
             throw ex;
         } catch (Exception ex) {
-            // Never log or propagate the URL containing the API key
-            log.warn("Gemini AI strict call failed ({}): {}", ex.getClass().getSimpleName(), ex.getMessage());
+            // Never log or propagate request details or credentials
+            log.warn("Gemini AI strict call failed ({}).", ex.getClass().getSimpleName());
             throw new AiProviderException("The external AI provider is temporarily unavailable or timed out. Please retry.", ex);
         }
     }
 
     private Optional<String> invokeGemini(String systemInstruction, String userPrompt) throws Exception {
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey;
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
 
         ObjectNode root = objectMapper.createObjectNode();
 
@@ -116,6 +116,7 @@ public class GeminiAiClient implements AiClient {
 
         ResponseEntity<String> response = restClient.post()
                 .uri(url)
+                .header("x-goog-api-key", apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(objectMapper.writeValueAsString(root))
                 .retrieve()
@@ -125,9 +126,12 @@ public class GeminiAiClient implements AiClient {
             JsonNode resRoot = objectMapper.readTree(response.getBody());
             JsonNode candidates = resRoot.path("candidates");
             if (candidates.isArray() && !candidates.isEmpty()) {
-                JsonNode textNode = candidates.get(0).path("content").path("parts").get(0).path("text");
-                if (!textNode.isMissingNode()) {
-                    return Optional.of(textNode.asText());
+                JsonNode candidateParts = candidates.get(0).path("content").path("parts");
+                if (candidateParts.isArray() && !candidateParts.isEmpty()) {
+                    JsonNode textNode = candidateParts.get(0).path("text");
+                    if (!textNode.isMissingNode() && !textNode.isNull()) {
+                        return Optional.of(textNode.asText());
+                    }
                 }
             }
         }

@@ -3,7 +3,6 @@ package com.fleetops.controller;
 import com.fleetops.dto.ApiResponse;
 import com.fleetops.dto.ai.*;
 import com.fleetops.model.Role;
-import com.fleetops.model.Shipment;
 import com.fleetops.service.DriverAiService;
 import com.fleetops.service.OperationsAssistantService;
 import jakarta.validation.Valid;
@@ -31,26 +30,6 @@ public class DriverAiController {
     ) {
         DriverDayPlanResponse response = driverAiService.getDayPlan(requireEmail(userDetails), driverId);
         return ResponseEntity.ok(ApiResponse.ok(response));
-    }
-
-    @PostMapping("/voice-update/parse")
-    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
-    public ResponseEntity<ApiResponse<VoiceUpdateDtos.ParseResponse>> parseVoiceUpdate(
-            @Valid @RequestBody VoiceUpdateDtos.ParseRequest request,
-            @AuthenticationPrincipal UserDetails userDetails
-    ) {
-        VoiceUpdateDtos.ParseResponse response = driverAiService.parseVoiceUpdate(request, requireEmail(userDetails));
-        return ResponseEntity.ok(ApiResponse.ok(response));
-    }
-
-    @PostMapping("/voice-update/confirm")
-    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
-    public ResponseEntity<ApiResponse<Shipment>> confirmVoiceUpdate(
-            @Valid @RequestBody VoiceUpdateDtos.ConfirmRequest request,
-            @AuthenticationPrincipal UserDetails userDetails
-    ) {
-        Shipment updated = driverAiService.confirmVoiceUpdate(request, requireEmail(userDetails));
-        return ResponseEntity.ok(ApiResponse.ok("Delivery status successfully updated", updated));
     }
 
     @PostMapping("/exceptions")

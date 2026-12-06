@@ -433,21 +433,27 @@ export const ExpandedChartView = ({
     const needsHorizontalScroll =
       config.chartType !== "pie" &&
       config.chartType !== "horizontalBar" &&
-      effectiveSeriesData.length > 10;
+      effectiveSeriesData.length > 6;
 
-    const baseChartHeight = isWideMode ? 540 : 420;
-    const horizontalChartHeight =
+    const chartHeightClass =
       config.chartType === "horizontalBar"
-        ? Math.max(isWideMode ? 460 : 380, Math.min(820, effectiveSeriesData.length * 46))
-        : baseChartHeight;
+        ? ""
+        : isWideMode
+        ? "h-[320px] sm:h-[440px] xl:h-[540px]"
+        : "h-[260px] sm:h-[340px] xl:h-[420px]";
+
+    const horizontalBarHeight =
+      config.chartType === "horizontalBar"
+        ? Math.max(isWideMode ? 360 : 300, Math.min(820, effectiveSeriesData.length * 44))
+        : undefined;
 
     const chartInner = (
       <div
         style={{
-          height: `${horizontalChartHeight}px`,
-          minWidth: needsHorizontalScroll ? `${effectiveSeriesData.length * 76}px` : "100%"
+          ...(horizontalBarHeight ? { height: `${horizontalBarHeight}px` } : {}),
+          minWidth: needsHorizontalScroll ? `${effectiveSeriesData.length * 72}px` : "100%"
         }}
-        className="w-full"
+        className={`w-full ${chartHeightClass}`}
       >
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           {config.chartType === "line" ? (
@@ -504,14 +510,15 @@ export const ExpandedChartView = ({
                 data={effectiveSeriesData}
                 cx="50%"
                 cy="50%"
-                innerRadius={88}
-                outerRadius={142}
+                innerRadius="42%"
+                outerRadius="68%"
                 paddingAngle={4}
                 dataKey={config.valueKey}
                 nameKey={config.nameKey}
                 onClick={(entry) => handlePointClick(entry)}
                 cursor="pointer"
-                label={({ name, percent }) => `${name} (${(percent * 100).toFixed(1)}%)`}
+                label={({ percent }) => (percent >= 0.05 ? `${(percent * 100).toFixed(0)}%` : "")}
+                labelLine={false}
               >
                 {effectiveSeriesData.map((entry, index) => {
                   const isSelected = selectedPoint?.status === entry.status;
@@ -544,11 +551,11 @@ export const ExpandedChartView = ({
                   handlePointClick(state.activePayload[0].payload);
                 }
               }}
-              margin={{ top: 12, right: 28, left: 16, bottom: 12 }}
+              margin={{ top: 12, right: 16, left: 4, bottom: 12 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
               <XAxis type="number" domain={[0, (dataMax) => Math.max(100, Math.ceil(dataMax || 100))]} stroke="#64748B" fontSize={12} unit="%" />
-              <YAxis dataKey={config.yKey} type="category" stroke="#475569" fontSize={12} width={115} />
+              <YAxis dataKey={config.yKey} type="category" stroke="#475569" fontSize={11} width={92} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "#0F172A",
@@ -636,20 +643,22 @@ export const ExpandedChartView = ({
       className={`space-y-6 ${isWideMode ? "max-w-none" : ""}`}
     >
       {/* TOP BAR */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors shrink-0"
+              className="no-print inline-flex items-center self-start gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Dashboard</span>
             </button>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight">{config.title}</h2>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight break-words">
+                  {config.title}
+                </h2>
                 {analytics?.resolvedRangeLabel && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                     {analytics.resolvedRangeLabel}
@@ -861,7 +870,7 @@ export const ExpandedChartView = ({
       </div>
 
       {/* MAIN EXPANDED CHART */}
-      <div className={`bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4 ${isWideMode ? "ring-2 ring-blue-500/20" : ""}`}>
+      <div className={`bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4 ${isWideMode ? "ring-2 ring-blue-500/20" : ""}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Interactive Chart Visualization</h3>

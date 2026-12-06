@@ -59,5 +59,23 @@ export const userService = {
   },
   delete: async (id) => {
     await api.delete(`/users/${id}`);
+  },
+  getInvitations: async (status) => {
+    const res = await api.get("/admin/invitations", {
+      params: status ? { status } : undefined
+    });
+    return res.data.data;
+  },
+  inviteAdmin: async (payload) => {
+    const res = await api.post("/admin/invitations", payload);
+    return res.data;
+  },
+  resendInvitation: async (id) => {
+    const res = await api.post(`/admin/invitations/${id}/resend`);
+    return res.data;
+  },
+  revokeInvitation: async (id) => {
+    const res = await api.post(`/admin/invitations/${id}/revoke`);
+    return res.data;
   }
 };

@@ -7,7 +7,7 @@ export const DelayRiskBadge = ({ riskLevel = "LOW", score = 15, factors = [] }) 
   return (
     <div
       title={factors?.join("; ") || "Delay risk calculation"}
-      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
         isHigh
           ? "bg-red-50 text-red-700 border-red-200"
           : isMedium

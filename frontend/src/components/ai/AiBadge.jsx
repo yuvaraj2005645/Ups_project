@@ -13,7 +13,7 @@ export const AiBadge = ({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide border shadow-sm ${
+      className={`inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide border shadow-sm whitespace-nowrap shrink-0 max-w-full ${
         isProto
           ? "bg-amber-50 text-amber-800 border-amber-200"
           : "bg-blue-50 text-blue-800 border-blue-200"

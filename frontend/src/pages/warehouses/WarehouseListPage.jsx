@@ -22,7 +22,7 @@ export const WarehouseListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -138,14 +138,14 @@ export const WarehouseListPage = () => {
     className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
   ><Plus className="w-4 h-4 mr-1.5" />
           Add Warehouse
-        </button>}</div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+        </button>}</div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by facility name, code, city..."
-    className="w-full md:w-80"
+    className="w-full lg:w-80"
   /></div>{loading ? <LoadingSpinner message="Loading logistics warehouses..." /> : warehouses.length === 0 ? <div className="p-12 text-center text-xs text-slate-400 bg-white rounded-2xl border border-slate-200">
           No warehouse facilities found.
-        </div> : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{warehouses.map((w) => {
+        </div> : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">{warehouses.map((w) => {
     const occupied = Number(w.occupiedCapacityM3 || 0);
     const total = Number(w.totalCapacityM3 || 0);
     const available = w.availableCapacityM3 !== undefined ? Number(w.availableCapacityM3) : Math.max(0, total - occupied);
@@ -153,26 +153,26 @@ export const WarehouseListPage = () => {
     return <div
       key={w.id}
       onClick={() => navigate(`/warehouses/${w.id}`)}
-      className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-all cursor-pointer p-6 flex flex-col justify-between"
-    ><div><div className="flex items-start justify-between"><div><span className="font-mono text-xs font-bold text-primary bg-blue-50 px-2 py-0.5 rounded">{w.id}</span><h3 className="text-base font-bold text-slate-900 mt-2">{w.name}</h3><p className="text-xs text-slate-500 flex items-center mt-1"><MapPin className="w-3.5 h-3.5 mr-1 text-slate-400" />{w.city}, {w.state}</p></div><div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center"><WarehouseIcon className="w-5 h-5" /></div></div><p className="text-xs text-slate-600 mt-3 line-clamp-2">{w.address}</p>{
+      className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-all cursor-pointer p-4 sm:p-6 flex flex-col justify-between min-w-0"
+    ><div className="min-w-0"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><span className="font-mono text-xs font-bold text-primary bg-blue-50 px-2 py-0.5 rounded inline-block truncate max-w-full">{w.id}</span><h3 className="text-base font-bold text-slate-900 mt-2 break-words">{w.name}</h3><p className="text-xs text-slate-500 flex items-center mt-1"><MapPin className="w-3.5 h-3.5 mr-1 text-slate-400 shrink-0" /><span className="truncate">{w.city}, {w.state}</span></p></div><div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center shrink-0"><WarehouseIcon className="w-5 h-5" /></div></div><p className="text-xs text-slate-600 mt-3 line-clamp-2 break-words">{w.address}</p>{
       /* Volumetric Capacity Bar */
-    }<div className="mt-5 space-y-2 pt-4 border-t border-slate-100"><div className="flex justify-between text-xs"><span className="text-slate-400 font-medium">Storage Utilization</span><span className="font-bold text-slate-800">{occupied.toLocaleString()} / {total.toLocaleString()} m&sup3; ({usedPct}%)
+    }<div className="mt-5 space-y-2 pt-4 border-t border-slate-100"><div className="flex flex-wrap justify-between gap-1 text-xs"><span className="text-slate-400 font-medium">Storage Utilization</span><span className="font-bold text-slate-800">{occupied.toLocaleString()} / {total.toLocaleString()} m&sup3; ({usedPct}%)
                       </span></div><ProgressBar
       value={occupied}
       max={total}
       showPercent={false}
       size="sm"
-    /><div className="flex justify-between text-[11px] text-slate-500 pt-0.5"><span>Available: <strong className="text-emerald-700">{available.toLocaleString()} m&sup3;</strong></span><span>Active shipments: <strong>{w.activeShipmentsCount || 0}</strong></span></div></div></div><div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between"><div className="flex items-center space-x-1.5 text-xs text-slate-600"><Truck className="w-4 h-4 text-slate-400" /><span>{w.managerName || "Manager"}</span></div><div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
+    /><div className="flex flex-wrap justify-between gap-1 text-[11px] text-slate-500 pt-0.5"><span>Available: <strong className="text-emerald-700">{available.toLocaleString()} m&sup3;</strong></span><span>Active shipments: <strong>{w.activeShipmentsCount || 0}</strong></span></div></div></div><div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center space-x-1.5 text-xs text-slate-600 min-w-0"><Truck className="w-4 h-4 text-slate-400 shrink-0" /><span className="truncate">{w.managerName || "Manager"}</span></div><div className="flex items-center space-x-1 shrink-0" onClick={(e) => e.stopPropagation()}><button
       onClick={() => navigate(`/warehouses/${w.id}`)}
-      className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
       title="View Warehouse"
     ><Eye className="w-4 h-4" /></button>{isAdmin && <button
       onClick={() => openEditModal(w)}
-      className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
       title="Edit Warehouse"
     ><Edit className="w-4 h-4" /></button>}{isAdmin && <button
       onClick={() => setDeleteTargetId(w.id)}
-      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
       title="Delete Warehouse"
     ><Trash2 className="w-4 h-4" /></button>}</div></div></div>;
   })}</div>}{
@@ -256,16 +256,16 @@ export const WarehouseListPage = () => {
     value={formData.occupiedCapacityM3 ?? 0}
     onChange={(e) => setFormData({ ...formData, occupiedCapacityM3: Number(e.target.value) })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-  /></div></div><div className="flex justify-end space-x-2.5 pt-4 border-t border-slate-100"><button
+  /></div></div><div className="flex flex-wrap justify-end gap-2.5 pt-4 border-t border-slate-100"><button
     type="button"
     onClick={() => setIsModalOpen(false)}
-    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
+    className="px-4 py-2 min-h-[38px] border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
   >
               Cancel
             </button><button
     type="submit"
     disabled={isSubmitting}
-    className="px-5 py-2 bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold shadow-sm disabled:opacity-50"
+    className="px-5 py-2 min-h-[38px] bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold shadow-sm disabled:opacity-50"
   >{isSubmitting ? "Saving..." : isEditing ? "Update Hub" : "Register Hub"}</button></div></form></Modal><ConfirmModal
     isOpen={!!deleteTargetId}
     onClose={() => setDeleteTargetId(null)}

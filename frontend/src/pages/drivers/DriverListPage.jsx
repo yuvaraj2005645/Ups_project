@@ -10,12 +10,13 @@ import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatDate } from "../../utils/formatters";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
 
 export const DriverListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -65,7 +66,7 @@ export const DriverListPage = () => {
       key: "name",
       header: "Driver Name",
       sortable: true,
-      render: (row) => <div className="flex items-center space-x-3"><div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">{row.name.charAt(0)}</div><div><p className="font-semibold text-slate-900 text-xs">{row.name}</p><p className="text-[11px] text-slate-400">{row.email} &bull; {row.phone}</p></div></div>
+      render: (row) => <div className="flex items-center space-x-2.5"><div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">{(row.name || "D").charAt(0)}</div><div className="min-w-0"><p className="font-semibold text-slate-900 text-xs truncate max-w-[180px]">{row.name}</p><p className="text-[11px] text-slate-400 truncate max-w-[185px]" title={`${row.email || ""} ${row.phone || ""}`}>{row.email} &bull; {row.phone}</p></div></div>
     },
     {
       key: "licenseNumber",
@@ -113,33 +114,34 @@ export const DriverListPage = () => {
     {
       key: "actions",
       header: "Actions",
-      render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
+      className: "whitespace-nowrap",
+      render: (row) => <div className="flex items-center space-x-0.5" onClick={(e) => e.stopPropagation()}><button
         onClick={() => navigate(`/drivers/${row.id}`)}
-        className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+        className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
       ><Eye className="w-4 h-4" /></button>{isAdmin && <><button
         onClick={() => navigate(`/drivers/${row.id}/edit`)}
-        className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+        className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
         title="Edit Driver"
       ><Edit className="w-4 h-4" /></button><button
         onClick={() => setDeleteTargetId(row.id)}
-        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+        className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Driver"
       ><Trash2 className="w-4 h-4" /></button></>}</div>
     }
   ];
-  return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Driver Personnel Directory</h2><p className="text-xs text-slate-500 mt-0.5">
-            Manage licensed drivers, performance ratings, license compliance, and trip history.
+  return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold text-slate-900 tracking-tight">Driver Personnel Directory</h2><ContextualHelpButton topicId={isAdmin ? "admin-driver-verification" : "dispatcher-verified-drivers"} label="Verification Rules" /></div><p className="text-xs text-slate-500 mt-0.5">
+            Only Admin-verified, available drivers with valid licences can be dispatched to active routes.
           </p></div>{isAdmin && <button
     onClick={() => navigate("/drivers/new")}
-    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
+    className="inline-flex items-center px-4 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
   ><Plus className="w-4 h-4 mr-1.5" />
           Add Driver
-        </button>}</div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+        </button>}</div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by driver name, phone, license..."
-    className="w-full md:w-80"
+    className="w-full lg:w-80"
   /><div className="flex flex-wrap items-center gap-2"><FilterDropdown
     value={verificationFilter}
     onChange={setVerificationFilter}

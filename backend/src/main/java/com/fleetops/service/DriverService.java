@@ -24,7 +24,8 @@ import java.util.stream.Collectors;
 @Transactional
 public class DriverService {
 
-    private static final int MAX_BASE64_LENGTH = 7_500_000; // ~5.5MB decoded
+    private static final int MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+    private static final int MAX_BASE64_LENGTH = 7_100_000; // fast fail before decoding (> 5 MB raw)
 
     private final DriverRepository repository;
     private final ShipmentRepository shipmentRepository;
@@ -46,6 +47,9 @@ public class DriverService {
 
     @Autowired(required = false)
     private DeliveryRepository deliveryRepository;
+
+    @Autowired(required = false)
+    private VehicleRepository vehicleRepository;
 
     public List<Driver> getAll() {
         return repository.findAll();
@@ -82,6 +86,8 @@ public class DriverService {
                     .orElse(null);
         }
 
+        String normalizedLicense = normalizeUniqueLicenseNumber(request.getLicenseNumber(), null);
+
         Driver driver = Driver.builder()
                 .id("DR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .name(request.getName())
@@ -89,7 +95,7 @@ public class DriverService {
                 .phone(request.getPhone())
                 .address(request.getAddress())
                 .city(request.getCity())
-                .licenseNumber(request.getLicenseNumber())
+                .licenseNumber(normalizedLicense)
                 .licenseExpiry(request.getLicenseExpiry())
                 .experienceYears(request.getExperienceYears())
                 .verificationStatus(DriverVerificationStatus.VERIFIED)
@@ -109,18 +115,69 @@ public class DriverService {
         Driver driver = getById(id);
 
         if (request.getName() != null) driver.setName(request.getName());
-        if (request.getEmail() != null) driver.setEmail(request.getEmail().trim().toLowerCase());
+        if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            String normalizedEmail = request.getEmail().trim().toLowerCase();
+            if (!normalizedEmail.equalsIgnoreCase(driver.getEmail())) {
+                repository.findByEmailIgnoreCase(normalizedEmail).ifPresent(other -> {
+                    if (!other.getId().equalsIgnoreCase(driver.getId())) {
+                        throw new BusinessRuleException("Email " + normalizedEmail + " is already registered to another driver.");
+                    }
+                });
+                if (userRepository != null) {
+                    userRepository.findByEmailIgnoreCase(normalizedEmail).ifPresent(otherUser -> {
+                        if (driver.getUserId() == null || !otherUser.getId().equalsIgnoreCase(driver.getUserId())) {
+                            throw new BusinessRuleException("Email " + normalizedEmail + " is already in use by another account.");
+                        }
+                    });
+                }
+            }
+            driver.setEmail(normalizedEmail);
+        }
         if (request.getPhone() != null) driver.setPhone(request.getPhone());
         if (request.getAddress() != null) driver.setAddress(request.getAddress());
         if (request.getCity() != null) driver.setCity(request.getCity());
-        if (request.getLicenseNumber() != null) driver.setLicenseNumber(request.getLicenseNumber());
+        if (request.getLicenseNumber() != null && !request.getLicenseNumber().isBlank()) {
+            driver.setLicenseNumber(normalizeUniqueLicenseNumber(request.getLicenseNumber(), driver.getId()));
+        }
         if (request.getLicenseExpiry() != null) driver.setLicenseExpiry(request.getLicenseExpiry());
         if (request.getExperienceYears() != null) driver.setExperienceYears(request.getExperienceYears());
-        if (request.getStatus() != null) driver.setStatus(request.getStatus());
+        if (request.getStatus() != null) {
+            if ((request.getStatus() == DriverStatus.AVAILABLE
+                    || request.getStatus() == DriverStatus.ASSIGNED
+                    || request.getStatus() == DriverStatus.ON_DELIVERY)
+                    && driver.getVerificationStatus() != null
+                    && driver.getVerificationStatus() != DriverVerificationStatus.VERIFIED) {
+                throw new BusinessRuleException("Driver must be VERIFIED before setting status to " + request.getStatus());
+            }
+            driver.setStatus(request.getStatus());
+        }
         if (request.getVehicleId() != null) driver.setVehicleId(request.getVehicleId());
         if (request.getPerformanceRating() != null) driver.setPerformanceRating(request.getPerformanceRating());
 
-        return repository.save(driver);
+        Driver saved = repository.save(driver);
+        if (userRepository != null && saved.getUserId() != null) {
+            userRepository.findById(saved.getUserId()).ifPresent(u -> {
+                boolean changed = false;
+                if (request.getName() != null && !request.getName().isBlank()) {
+                    u.setName(request.getName().trim());
+                    changed = true;
+                }
+                if (request.getEmail() != null && !request.getEmail().isBlank()
+                        && !saved.getEmail().equalsIgnoreCase(u.getEmail())) {
+                    u.setEmail(saved.getEmail());
+                    u.revokeTokens();
+                    changed = true;
+                }
+                if (request.getPhone() != null && !request.getPhone().isBlank()) {
+                    u.setPhone(request.getPhone().trim());
+                    changed = true;
+                }
+                if (changed) {
+                    userRepository.save(u);
+                }
+            });
+        }
+        return saved;
     }
 
     public void delete(String id) {
@@ -155,19 +212,50 @@ public class DriverService {
             throw new BusinessRuleException("Driver status is required");
         }
         Driver driver = getById(id);
+        if ((status == DriverStatus.AVAILABLE
+                || status == DriverStatus.ASSIGNED
+                || status == DriverStatus.ON_DELIVERY)
+                && driver.getVerificationStatus() != null
+                && driver.getVerificationStatus() != DriverVerificationStatus.VERIFIED) {
+            throw new BusinessRuleException("Driver must be VERIFIED before setting status to " + status);
+        }
         driver.setStatus(status);
         return repository.save(driver);
     }
 
     public Driver assignVehicle(String driverId, String vehicleId) {
         Driver driver = getById(driverId);
+        String previousVehicleId = driver.getVehicleId();
         driver.setVehicleId(vehicleId);
-        return repository.save(driver);
+        Driver saved = repository.save(driver);
+
+        if (vehicleRepository != null) {
+            if (previousVehicleId != null && !previousVehicleId.isBlank()
+                    && !previousVehicleId.equalsIgnoreCase(vehicleId)) {
+                vehicleRepository.findById(previousVehicleId).ifPresent(oldV -> {
+                    if (driverId.equalsIgnoreCase(oldV.getDriverId())) {
+                        oldV.setDriverId(null);
+                        vehicleRepository.save(oldV);
+                    }
+                });
+            }
+            if (vehicleId != null && !vehicleId.isBlank()) {
+                vehicleRepository.findById(vehicleId).ifPresent(newV -> {
+                    newV.setDriverId(saved.getId());
+                    if (newV.getStatus() == VehicleStatus.AVAILABLE) {
+                        newV.setStatus(VehicleStatus.ASSIGNED);
+                    }
+                    vehicleRepository.save(newV);
+                });
+            }
+        }
+        return saved;
     }
 
     public List<Driver> getAvailable() {
-        return repository.findAll().stream()
-                .filter(d -> d.getStatus() == DriverStatus.AVAILABLE)
+        return repository.findByStatus(DriverStatus.AVAILABLE).stream()
+                .filter(d -> d.getVerificationStatus() == null
+                        || d.getVerificationStatus() == DriverVerificationStatus.VERIFIED)
                 .collect(Collectors.toList());
     }
 
@@ -202,9 +290,8 @@ public class DriverService {
     }
 
     public List<Shipment> getDriverShipments(String driverId) {
-        return shipmentRepository.findAll().stream()
-                .filter(s -> driverId != null && driverId.equalsIgnoreCase(s.getDriverId()))
-                .collect(Collectors.toList());
+        if (driverId == null || driverId.isBlank()) return List.of();
+        return shipmentRepository.findByDriverId(driverId);
     }
 
     public Driver findByUserId(String userId) {
@@ -236,63 +323,177 @@ public class DriverService {
         return repository.findByEmailIgnoreCase(email.trim()).orElse(null);
     }
 
+    public Driver provisionMissingDriverProfile(String email) {
+        if (email == null || email.isBlank() || userRepository == null) {
+            return null;
+        }
+        User user = userRepository.findByEmailIgnoreCase(email.trim()).orElse(null);
+        if (user == null || user.getRole() != Role.DRIVER) {
+            return null;
+        }
+        Driver existing = repository.findByUserId(user.getId())
+                .or(() -> repository.findByEmailIgnoreCase(user.getEmail()))
+                .orElse(null);
+        if (existing != null) {
+            if (existing.getUserId() == null || existing.getUserId().isBlank()) {
+                existing.setUserId(user.getId());
+                return repository.save(existing);
+            }
+            return existing;
+        }
+        return repository.save(Driver.builder()
+                .id("DR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .name(user.getName())
+                .email(user.getEmail().toLowerCase(Locale.ROOT))
+                .phone(user.getPhone())
+                .verificationStatus(DriverVerificationStatus.PROFILE_INCOMPLETE)
+                .status(DriverStatus.INACTIVE)
+                .userId(user.getId())
+                .createdAt(LocalDateTime.now())
+                .performanceRating(0.0)
+                .totalDeliveries(0)
+                .successfulDeliveries(0)
+                .build());
+    }
+
+    private String normalizeUniqueLicenseNumber(String rawLicense, String currentDriverId) {
+        if (rawLicense == null || rawLicense.isBlank()) {
+            return null;
+        }
+        String normalized = rawLicense.trim().toUpperCase(Locale.ROOT);
+        repository.findByLicenseNumberIgnoreCase(normalized).ifPresent(existing -> {
+            if (currentDriverId == null || !existing.getId().equalsIgnoreCase(currentDriverId)) {
+                throw new BusinessRuleException("Driving license number " + normalized + " is already registered to another driver.");
+            }
+        });
+        return normalized;
+    }
+
     public Driver updateMyProfile(String driverId, UpdateMyProfileRequest request) {
         Driver driver = getById(driverId);
 
+        boolean profileDetailsChanged = false;
         if (request.getName() != null && !request.getName().isBlank()) {
-            driver.setName(request.getName().trim());
+            String trimmedName = request.getName().trim();
+            if (!trimmedName.equals(driver.getName())) {
+                driver.setName(trimmedName);
+                profileDetailsChanged = true;
+            }
             if (userRepository != null && driver.getUserId() != null) {
                 userRepository.findById(driver.getUserId()).ifPresent(u -> {
-                    u.setName(request.getName().trim());
+                    u.setName(trimmedName);
                     userRepository.save(u);
                 });
             }
         }
         if (request.getPhone() != null && !request.getPhone().isBlank()) {
-            driver.setPhone(request.getPhone().trim());
+            String trimmedPhone = request.getPhone().trim();
+            if (!trimmedPhone.equals(driver.getPhone())) {
+                driver.setPhone(trimmedPhone);
+                profileDetailsChanged = true;
+            }
             if (userRepository != null && driver.getUserId() != null) {
                 userRepository.findById(driver.getUserId()).ifPresent(u -> {
-                    u.setPhone(request.getPhone().trim());
+                    u.setPhone(trimmedPhone);
                     userRepository.save(u);
                 });
             }
         }
         if (request.getAddress() != null && !request.getAddress().isBlank()) {
-            driver.setAddress(request.getAddress().trim());
+            String trimmedAddr = request.getAddress().trim();
+            if (!trimmedAddr.equals(driver.getAddress())) {
+                driver.setAddress(trimmedAddr);
+                profileDetailsChanged = true;
+            }
         }
         if (request.getCity() != null && !request.getCity().isBlank()) {
-            driver.setCity(request.getCity().trim());
+            String trimmedCity = request.getCity().trim();
+            if (!trimmedCity.equals(driver.getCity())) {
+                driver.setCity(trimmedCity);
+                profileDetailsChanged = true;
+            }
         }
         if (request.getEmergencyContact() != null && !request.getEmergencyContact().isBlank()) {
-            driver.setEmergencyContact(request.getEmergencyContact().trim());
+            String trimmedEmergency = request.getEmergencyContact().trim();
+            if (!trimmedEmergency.equals(driver.getEmergencyContact())) {
+                driver.setEmergencyContact(trimmedEmergency);
+                profileDetailsChanged = true;
+            }
         }
+        boolean credentialsChanged = false;
         if (request.getLicenseNumber() != null && !request.getLicenseNumber().isBlank()) {
-            driver.setLicenseNumber(request.getLicenseNumber().trim().toUpperCase());
+            String nextNum = normalizeUniqueLicenseNumber(request.getLicenseNumber(), driver.getId());
+            if (!nextNum.equals(driver.getLicenseNumber())) {
+                driver.setLicenseNumber(nextNum);
+                credentialsChanged = true;
+            }
         }
         if (request.getLicenseType() != null && !request.getLicenseType().isBlank()) {
-            driver.setLicenseType(request.getLicenseType().trim());
+            String nextType = request.getLicenseType().trim();
+            if (!nextType.equals(driver.getLicenseType())) {
+                driver.setLicenseType(nextType);
+                credentialsChanged = true;
+            }
         }
         if (request.getLicenseExpiry() != null) {
-            driver.setLicenseExpiry(request.getLicenseExpiry());
+            if (!request.getLicenseExpiry().isAfter(LocalDate.now())) {
+                throw new BusinessRuleException("Driving license expiry date must be in the future");
+            }
+            if (!request.getLicenseExpiry().equals(driver.getLicenseExpiry())) {
+                driver.setLicenseExpiry(request.getLicenseExpiry());
+                credentialsChanged = true;
+            }
         }
         if (request.getExperienceYears() != null) {
             if (request.getExperienceYears() < 0 || request.getExperienceYears() > 60) {
                 throw new BusinessRuleException("Experience years must be between 0 and 60");
             }
-            driver.setExperienceYears(request.getExperienceYears());
+            if (driver.getExperienceYears() != request.getExperienceYears()) {
+                driver.setExperienceYears(request.getExperienceYears());
+                profileDetailsChanged = true;
+            }
         }
         if (request.getLicenseDocumentData() != null && !request.getLicenseDocumentData().isBlank()) {
             validateUploadedFile(request.getLicenseDocumentData(), request.getLicenseDocumentType(), true);
-            driver.setLicenseDocumentData(request.getLicenseDocumentData());
-            driver.setLicenseDocumentName(request.getLicenseDocumentName());
-            driver.setLicenseDocumentType(request.getLicenseDocumentType());
+            if (!request.getLicenseDocumentData().equals(driver.getLicenseDocumentData())) {
+                driver.setLicenseDocumentData(request.getLicenseDocumentData());
+                driver.setLicenseDocumentName(request.getLicenseDocumentName());
+                driver.setLicenseDocumentType(request.getLicenseDocumentType());
+                credentialsChanged = true;
+            }
         }
         if (request.getProfilePhotoData() != null && !request.getProfilePhotoData().isBlank()) {
             validateUploadedFile(request.getProfilePhotoData(), null, false);
-            driver.setProfilePhotoData(request.getProfilePhotoData());
+            if (!request.getProfilePhotoData().equals(driver.getProfilePhotoData())) {
+                driver.setProfilePhotoData(request.getProfilePhotoData());
+                profileDetailsChanged = true;
+            }
         }
 
-        if (Boolean.TRUE.equals(request.getSubmitForVerification())) {
+        if (Boolean.TRUE.equals(request.getSubmitForVerification())
+                && driver.getVerificationStatus() == DriverVerificationStatus.PENDING_VERIFICATION
+                && !credentialsChanged
+                && !profileDetailsChanged) {
+            throw new BusinessRuleException("Your profile is already submitted and pending administrator verification.");
+        }
+
+        if (driver.getVerificationStatus() == DriverVerificationStatus.VERIFIED
+                && Boolean.TRUE.equals(request.getSubmitForVerification())
+                && !credentialsChanged) {
+            throw new BusinessRuleException("Your driving licence is already verified.");
+        }
+
+        if (credentialsChanged
+                && driver.getVerificationStatus() == DriverVerificationStatus.VERIFIED
+                && (driver.getStatus() == DriverStatus.ASSIGNED || driver.getStatus() == DriverStatus.ON_DELIVERY)) {
+            throw new BusinessRuleException("Cannot modify driving licence credentials while assigned to an active route or delivery.");
+        }
+
+        // Prevent a VERIFIED driver from altering license credentials without triggering re-verification
+        boolean submitCredentials = Boolean.TRUE.equals(request.getSubmitForVerification())
+                || (credentialsChanged && driver.getVerificationStatus() == DriverVerificationStatus.VERIFIED);
+
+        if (submitCredentials) {
             validateProfileForVerification(driver);
             driver.setVerificationStatus(DriverVerificationStatus.PENDING_VERIFICATION);
             driver.setRejectionReason(null);
@@ -329,11 +530,33 @@ public class DriverService {
             }
             driver.setStatus(request.getStatus());
         }
-        return repository.save(driver);
+        Driver savedProfile = repository.save(driver);
+        if (auditLogService != null) {
+            auditLogService.recordCurrent(
+                    request.getStatus() != null ? "DRIVER_AVAILABILITY_UPDATED" : "DRIVER_PROFILE_UPDATED",
+                    "DRIVER",
+                    savedProfile.getId(),
+                    request.getStatus() != null
+                            ? "Driver availability changed to " + savedProfile.getStatus()
+                            : "Driver personal profile details updated"
+            );
+        }
+        return savedProfile;
     }
 
     public Driver verifyDriver(String driverId, VerifyDriverRequest request, String adminEmail) {
         Driver driver = getById(driverId);
+        DriverVerificationStatus currentStatus = driver.getVerificationStatus();
+        if (currentStatus == DriverVerificationStatus.VERIFIED) {
+            throw new BusinessRuleException("This driver is already verified and cannot be approved again.");
+        }
+        if (currentStatus == DriverVerificationStatus.REJECTED) {
+            throw new BusinessRuleException("This driver's verification was rejected. Wait for the driver to resubmit corrected details before reviewing again.");
+        }
+        if (currentStatus != DriverVerificationStatus.PENDING_VERIFICATION) {
+            throw new BusinessRuleException("Driver verification can only be reviewed when status is PENDING_VERIFICATION.");
+        }
+
         DriverVerificationStatus targetStatus = request.getStatus();
         if (targetStatus != DriverVerificationStatus.VERIFIED && targetStatus != DriverVerificationStatus.REJECTED) {
             throw new BusinessRuleException("Verification decision must be VERIFIED or REJECTED");
@@ -349,6 +572,9 @@ public class DriverService {
                     .map(u -> u.getName() + " (" + u.getEmail() + ")")
                     .orElse(adminEmail);
         }
+        if (reviewer != null && reviewer.length() > 100) {
+            reviewer = reviewer.substring(0, 100);
+        }
 
         driver.setVerificationStatus(targetStatus);
         driver.setVerifiedBy(reviewer);
@@ -362,10 +588,16 @@ public class DriverService {
             driver.setRejectionReason(request.getRejectionReason().trim());
         }
 
-        Driver saved = repository.save(driver);
-        String recipient = saved.getUserId() != null && !saved.getUserId().isBlank() ? saved.getUserId() : saved.getEmail();
+        if ((driver.getUserId() == null || driver.getUserId().isBlank())
+                && userRepository != null && driver.getEmail() != null) {
+            userRepository.findByEmailIgnoreCase(driver.getEmail().trim())
+                    .ifPresent(u -> driver.setUserId(u.getId()));
+        }
 
-        if (notificationService != null) {
+        Driver saved = repository.save(driver);
+        String recipient = saved.getUserId() != null && !saved.getUserId().isBlank() ? saved.getUserId() : null;
+
+        if (notificationService != null && recipient != null) {
             if (targetStatus == DriverVerificationStatus.VERIFIED) {
                 notificationService.addNotification(
                         NotificationType.DRIVER_ACCOUNT_STATUS,
@@ -513,19 +745,77 @@ public class DriverService {
 
     private void validateUploadedFile(String dataUrl, String declaredMimeType, boolean allowPdf) {
         if (dataUrl.length() > MAX_BASE64_LENGTH) {
-            throw new BusinessRuleException("Uploaded file exceeds the 5 MB limit");
+            throw new BusinessRuleException("Uploaded document exceeds the 5 MB limit");
         }
-        String lower = dataUrl.toLowerCase(Locale.ROOT);
-        boolean isImage = lower.startsWith("data:image/png;base64,")
-                || lower.startsWith("data:image/jpeg;base64,")
-                || lower.startsWith("data:image/jpg;base64,")
-                || lower.startsWith("data:image/webp;base64,");
-        boolean isPdf = allowPdf && lower.startsWith("data:application/pdf;base64,");
-        if (!isImage && !isPdf) {
+        int commaIdx = dataUrl.indexOf(',');
+        if (!dataUrl.startsWith("data:") || commaIdx < 0) {
             throw new BusinessRuleException(allowPdf
-                    ? "Unsupported file format. Upload a PDF, PNG, JPG, or WEBP file."
-                    : "Profile photo must be a PNG, JPG, or WEBP image.");
+                    ? "Unsupported file format. Upload a PDF, PNG, JPG, JPEG, or WEBP file."
+                    : "Profile photo must be a PNG, JPG, JPEG, or WEBP image.");
         }
+        String header = dataUrl.substring(5, commaIdx).toLowerCase(Locale.ROOT);
+        if (!header.endsWith(";base64")) {
+            throw new BusinessRuleException("Uploaded file must be Base64 encoded.");
+        }
+        String embeddedMime = header.substring(0, header.length() - ";base64".length()).trim();
+        Set<String> allowed = allowPdf
+                ? Set.of("application/pdf", "image/png", "image/jpeg", "image/jpg", "image/webp")
+                : Set.of("image/png", "image/jpeg", "image/jpg", "image/webp");
+        if (!allowed.contains(embeddedMime)) {
+            throw new BusinessRuleException(allowPdf
+                    ? "Unsupported file format. Upload a PDF, PNG, JPG, JPEG, or WEBP file."
+                    : "Profile photo must be a PNG, JPG, JPEG, or WEBP image.");
+        }
+        if (declaredMimeType != null && !declaredMimeType.isBlank()) {
+            String cleanDeclared = declaredMimeType.trim().toLowerCase(Locale.ROOT);
+            if (!allowed.contains(cleanDeclared)) {
+                throw new BusinessRuleException(allowPdf
+                        ? "Unsupported file format. Upload a PDF, PNG, JPG, JPEG, or WEBP file."
+                        : "Profile photo must be a PNG, JPG, JPEG, or WEBP image.");
+            }
+            String normEmbedded = "image/jpg".equals(embeddedMime) ? "image/jpeg" : embeddedMime;
+            String normDeclared = "image/jpg".equals(cleanDeclared) ? "image/jpeg" : cleanDeclared;
+            if (!normDeclared.equals(normEmbedded)) {
+                throw new BusinessRuleException("Declared document MIME type does not match uploaded file content.");
+            }
+        }
+        String base64Payload = dataUrl.substring(commaIdx + 1).replaceAll("\\s+", "");
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(base64Payload);
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessRuleException("Uploaded file content is invalid or corrupted.");
+        }
+        if (decoded.length == 0) {
+            throw new BusinessRuleException("Uploaded file cannot be empty.");
+        }
+        if (decoded.length > MAX_DOCUMENT_BYTES) {
+            throw new BusinessRuleException("Uploaded document exceeds the 5 MB limit");
+        }
+        if (!matchesExpectedMagicBytes(embeddedMime, decoded)) {
+            throw new BusinessRuleException("Uploaded file contents do not match the declared document format.");
+        }
+    }
+
+    private boolean matchesExpectedMagicBytes(String mime, byte[] bytes) {
+        if ("application/pdf".equals(mime)) {
+            return bytes.length >= 5
+                    && bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46 && bytes[4] == 0x2D;
+        }
+        if ("image/png".equals(mime)) {
+            return bytes.length >= 8
+                    && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+        }
+        if ("image/jpeg".equals(mime) || "image/jpg".equals(mime)) {
+            return bytes.length >= 3
+                    && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF;
+        }
+        if ("image/webp".equals(mime)) {
+            return bytes.length >= 12
+                    && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                    && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+        }
+        return false;
     }
 
     private int verificationSortOrder(DriverVerificationStatus status) {

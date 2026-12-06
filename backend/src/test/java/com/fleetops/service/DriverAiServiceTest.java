@@ -1,9 +1,6 @@
 package com.fleetops.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fleetops.ai.AiClient;
 import com.fleetops.dto.ai.*;
-import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.model.*;
 import com.fleetops.repository.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +13,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,10 +39,6 @@ public class DriverAiServiceTest {
     private NotificationService notificationService;
     @Mock
     private DriverService driverService;
-    @Mock
-    private AiClient aiClient;
-    @Mock
-    private ObjectMapper objectMapper;
 
     @InjectMocks
     private DriverAiService driverAiService;
@@ -82,8 +74,8 @@ public class DriverAiServiceTest {
     @DisplayName("Day Planner should aggregate assigned shipments and route stops")
     void testGetDayPlan() {
         when(driverService.findByEmail("driver@fleetops.com")).thenReturn(driver);
-        when(shipmentRepository.findAll()).thenReturn(List.of(shipment));
-        when(routeRepository.findAll()).thenReturn(Collections.emptyList());
+        when(shipmentRepository.findByDriverId("DR-001")).thenReturn(List.of(shipment));
+        when(routeRepository.findByDriverId("DR-001")).thenReturn(Collections.emptyList());
 
         DriverDayPlanResponse plan = driverAiService.getDayPlan("driver@fleetops.com", "DR-001");
 
@@ -93,48 +85,6 @@ public class DriverAiServiceTest {
         assertEquals(1, plan.getTotalStops());
         assertEquals("SH-1001", plan.getStops().get(0).getShipmentId());
         assertTrue(plan.getStops().get(0).getRequiredProofItems().contains("Receiver Signature"));
-    }
-
-    @Test
-    @DisplayName("Voice update parser should recognize 'delivered' speech and validate allowed transition")
-    void testParseVoiceUpdateDelivered() {
-        when(driverService.findByEmail("driver@fleetops.com")).thenReturn(driver);
-        when(shipmentRepository.findById("SH-1001")).thenReturn(Optional.of(shipment));
-        when(shipmentService.getAllowedTransitions(ShipmentStatus.OUT_FOR_DELIVERY))
-                .thenReturn(Set.of(ShipmentStatus.DELIVERED, ShipmentStatus.FAILED_DELIVERY));
-        when(aiClient.isAvailable()).thenReturn(false);
-
-        VoiceUpdateDtos.ParseRequest req = VoiceUpdateDtos.ParseRequest.builder()
-                .speechText("Shipment SH-1001 delivered to security")
-                .build();
-
-        VoiceUpdateDtos.ParseResponse res = driverAiService.parseVoiceUpdate(req, "driver@fleetops.com");
-
-        assertNotNull(res);
-        assertEquals("SH-1001", res.getIdentifiedShipmentId());
-        assertEquals(ShipmentStatus.DELIVERED, res.getProposedStatus());
-        assertTrue(res.isValidTransition());
-        assertTrue(res.isConfirmationRequired());
-    }
-
-    @Test
-    @DisplayName("Confirm voice update should update status through shipment service")
-    void testConfirmVoiceUpdate() {
-        when(driverService.findByEmail("driver@fleetops.com")).thenReturn(driver);
-        when(shipmentService.getById("SH-1001")).thenReturn(shipment);
-        when(shipmentService.updateStatus(eq("SH-1001"), eq(ShipmentStatus.DELIVERED), anyString(), eq("DRIVER")))
-                .thenReturn(shipment);
-
-        VoiceUpdateDtos.ConfirmRequest req = VoiceUpdateDtos.ConfirmRequest.builder()
-                .shipmentId("SH-1001")
-                .confirmedStatus(ShipmentStatus.DELIVERED)
-                .remarks("Delivered to front desk")
-                .build();
-
-        Shipment result = driverAiService.confirmVoiceUpdate(req, "driver@fleetops.com");
-
-        assertNotNull(result);
-        verify(shipmentService).updateStatus(eq("SH-1001"), eq(ShipmentStatus.DELIVERED), anyString(), eq("DRIVER"));
     }
 
     @Test
@@ -181,7 +131,7 @@ public class DriverAiServiceTest {
     @DisplayName("Driver Safety & Fatigue alerts should warn on high planned duration")
     void testSafetyFatigueAlerts() {
         when(driverService.findByEmail("driver@fleetops.com")).thenReturn(driver);
-        when(shipmentRepository.findAll()).thenReturn(List.of(shipment));
+        when(shipmentRepository.findByDriverId("DR-001")).thenReturn(List.of(shipment));
 
         Route route = Route.builder()
                 .id("RT-001")
@@ -191,7 +141,7 @@ public class DriverAiServiceTest {
                 .status(RouteStatus.ACTIVE)
                 .build();
 
-        when(routeRepository.findAll()).thenReturn(List.of(route));
+        when(routeRepository.findByDriverId("DR-001")).thenReturn(List.of(route));
 
         DriverSafetyFatigueResponse res = driverAiService.getSafetyAndFatigueAlerts("driver@fleetops.com", "DR-001");
 
@@ -199,5 +149,12 @@ public class DriverAiServiceTest {
         assertEquals("ELEVATED_FATIGUE_RISK", res.getRiskLevel());
         assertTrue(res.isDispatcherReviewRecommended());
         assertNotNull(res.getAdvisoryNote());
+    }
+
+    @Test
+    @DisplayName("Should block driver from mutating unassigned shipment via exception")
+    void testBlocksUnassignedShipmentOwnership() {
+        Shipment unassigned = Shipment.builder().id("SH-FREE").driverId(null).status(ShipmentStatus.PENDING).build();
+        assertThrows(AccessDeniedException.class, () -> driverAiService.assertDriverOwnsShipment(driver, unassigned));
     }
 }

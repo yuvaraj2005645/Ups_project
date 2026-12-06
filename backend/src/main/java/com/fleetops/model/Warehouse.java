@@ -39,4 +39,8 @@ public class Warehouse {
 
     @Transient
     private long activeShipmentsCount;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
 }

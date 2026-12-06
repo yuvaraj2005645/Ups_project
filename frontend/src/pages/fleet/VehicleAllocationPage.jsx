@@ -17,6 +17,7 @@ import { Breadcrumb } from "../../components/Breadcrumb";
 import { useToast } from "../../components/Toast";
 import { ConflictDetectorBanner } from "../../components/ai/ConflictDetectorBanner";
 import { AiBadge } from "../../components/ai/AiBadge";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
 
 export const VehicleAllocationPage = () => {
   const navigate = useNavigate();
@@ -96,7 +97,7 @@ export const VehicleAllocationPage = () => {
           shipmentIds: selectedShipmentId ? [selectedShipmentId] : [],
           weightKg: Number(weightKg),
           volumeM3: Number(volumeM3),
-          startTime: new Date().toISOString()
+          scheduledDate: new Date().toISOString().slice(0, 10)
         });
         if (isMounted) setConflictData(result);
       } catch (err) {
@@ -181,23 +182,24 @@ export const VehicleAllocationPage = () => {
     <div className="space-y-6 max-w-6xl mx-auto">
       <Breadcrumb items={[{ label: "Fleet", path: "/fleet" }, { label: "Capacity Allocation Engine" }]} />
 
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-sm">
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center space-x-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-sm shrink-0">
             <Cpu className="w-6 h-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">
               Intelligent Vehicle Capacity Allocation Engine
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Multi-variable optimization matching payload weight, volume, and priority with available fleet space.
+              Match payload weight and volume against available fleet space without exceeding truck capacity.
             </p>
           </div>
         </div>
+        <ContextualHelpButton topicId="dispatcher-capacity-vehicles" label="Capacity Rules" />
       </div>
 
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+      <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
           <Sparkles className="w-4 h-4 text-indigo-600" />
           <span>Cargo Payload Parameters</span>
@@ -287,12 +289,12 @@ export const VehicleAllocationPage = () => {
       </div>
 
       {allocatedCapacity && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center space-x-3">
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-900">
+          <div className="flex items-start sm:items-center space-x-3 min-w-0">
             <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-sm">Allocation Confirmed &amp; Vehicle Load Synchronized</p>
-              <p className="mt-0.5 text-emerald-700">
+              <p className="mt-0.5 text-emerald-700 break-words">
                 New Load: {allocatedCapacity.currentWeightKg} / {allocatedCapacity.maxWeightKg} kg (
                 {allocatedCapacity.weightUtilizationPct}%) &bull; Volume: {allocatedCapacity.currentVolumeM3} /{" "}
                 {allocatedCapacity.maxVolumeM3} m&sup3; ({allocatedCapacity.volumeUtilizationPct}%)
@@ -302,7 +304,7 @@ export const VehicleAllocationPage = () => {
           <button
             type="button"
             onClick={() => navigate(`/fleet/${allocatedCapacity.vehicleId}`)}
-            className="px-3 py-1.5 bg-emerald-600 text-white font-semibold rounded-lg hover:bg-emerald-700 transition-colors shrink-0"
+            className="px-3.5 py-2 min-h-[38px] bg-emerald-600 text-white font-semibold rounded-lg hover:bg-emerald-700 transition-colors shrink-0 self-start sm:self-auto"
           >
             View Vehicle &rarr;
           </button>
@@ -311,7 +313,7 @@ export const VehicleAllocationPage = () => {
 
       {searched && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-slate-900">
                 Ranked Allocation Recommendations ({recommendations.length})
@@ -429,35 +431,38 @@ export const VehicleAllocationPage = () => {
       )}
 
       {selectedRec && !isCheckingConflict && conflictData && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 sm:p-6 pb-3 flex items-start justify-between gap-2 border-b border-slate-100 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <h3 className="text-base font-bold text-slate-900">Confirm Vehicle Allocation</h3>
                 <AiBadge metadata={conflictData?.metadata} />
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedRec(null)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+                aria-label="Close modal"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm font-semibold shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <ConflictDetectorBanner conflictResponse={conflictData} />
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <ConflictDetectorBanner conflictResponse={conflictData} />
 
-            <p className="text-xs text-slate-600">
-              Assign shipment <strong className="text-slate-900">{selectedShipmentId}</strong> ({weightKg} kg, {volumeM3} m&sup3;) to vehicle{" "}
-              <strong className="text-slate-900">{selectedRec.vehicle.registrationNumber}</strong> ({selectedRec.vehicle.model})?
-              Projected load: {selectedRec.weightUtilizationPct}% weight capacity.
-            </p>
+              <p className="text-xs text-slate-600 break-words">
+                Assign shipment <strong className="text-slate-900">{selectedShipmentId}</strong> ({weightKg} kg, {volumeM3} m&sup3;) to vehicle{" "}
+                <strong className="text-slate-900">{selectedRec.vehicle.registrationNumber}</strong> ({selectedRec.vehicle.model})?
+                Projected load: {selectedRec.weightUtilizationPct}% weight capacity.
+              </p>
+            </div>
 
-            <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 p-4 sm:px-6 bg-slate-50 border-t border-slate-100 shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedRec(null)}
-                className="px-4 py-2 border border-slate-200 text-slate-600 font-semibold text-xs rounded-xl hover:bg-slate-50 transition"
+                className="px-4 py-2.5 min-h-[40px] border border-slate-200 text-slate-600 font-semibold text-xs rounded-xl hover:bg-slate-50 transition"
               >
                 Cancel
               </button>
@@ -465,7 +470,7 @@ export const VehicleAllocationPage = () => {
                 type="button"
                 disabled={isConfirming || conflictData?.blocking}
                 onClick={handleConfirmAllocation}
-                className={`px-4 py-2 text-white font-semibold text-xs rounded-xl transition ${
+                className={`px-4 py-2.5 min-h-[40px] text-white font-semibold text-xs rounded-xl transition ${
                   conflictData?.blocking
                     ? "bg-slate-400 cursor-not-allowed"
                     : "bg-indigo-600 hover:bg-indigo-700 shadow-sm"

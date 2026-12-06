@@ -9,13 +9,18 @@ import com.fleetops.model.*;
 import com.fleetops.repository.DeliveryRepository;
 import com.fleetops.repository.ShipmentRepository;
 import com.fleetops.repository.DriverRepository;
+import com.fleetops.repository.RouteRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -23,6 +28,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class DeliveryService {
+
+    private static final int MAX_EVIDENCE_BASE64_LENGTH = 7_500_000;
 
     private final DeliveryRepository deliveryRepository;
     private final ShipmentRepository shipmentRepository;
@@ -32,6 +39,15 @@ public class DeliveryService {
     private final VehicleService vehicleService;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private RouteRepository routeRepository;
+
+    @Autowired(required = false)
+    private DashboardEventService dashboardEventService;
+
+    @Autowired(required = false)
+    private com.fleetops.repository.ShipmentHistoryRepository shipmentHistoryRepository;
 
     @Transactional(readOnly = true)
     public List<Delivery> getAll(String driverId, String shipmentId) {
@@ -83,6 +99,10 @@ public class DeliveryService {
     public Delivery create(CreateDeliveryRequest request) {
         Shipment shipment = shipmentRepository.findById(request.getShipmentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + request.getShipmentId()));
+
+        if (deliveryRepository.findByShipmentId(shipment.getId()).isPresent()) {
+            throw new BusinessRuleException("A delivery record already exists for shipment " + shipment.getId());
+        }
 
         Delivery delivery = Delivery.builder()
                 .id("DL-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
@@ -142,18 +162,11 @@ public class DeliveryService {
             return delivery;
         }
 
+        // Strict alignment with ShipmentService.ALLOWED_TRANSITIONS
         boolean validTransition = switch (current) {
-            case SCHEDULED -> newStatus == DeliveryStatus.IN_TRANSIT
-                    || newStatus == DeliveryStatus.OUT_FOR_DELIVERY
-                    || newStatus == DeliveryStatus.FAILED
-                    || newStatus == DeliveryStatus.RETURNED;
-            case IN_TRANSIT -> newStatus == DeliveryStatus.OUT_FOR_DELIVERY
-                    || newStatus == DeliveryStatus.DELIVERED
-                    || newStatus == DeliveryStatus.FAILED
-                    || newStatus == DeliveryStatus.RETURNED;
-            case OUT_FOR_DELIVERY -> newStatus == DeliveryStatus.DELIVERED
-                    || newStatus == DeliveryStatus.FAILED
-                    || newStatus == DeliveryStatus.RETURNED;
+            case SCHEDULED -> newStatus == DeliveryStatus.IN_TRANSIT;
+            case IN_TRANSIT -> newStatus == DeliveryStatus.OUT_FOR_DELIVERY;
+            case OUT_FOR_DELIVERY -> newStatus == DeliveryStatus.DELIVERED || newStatus == DeliveryStatus.FAILED;
             case FAILED -> newStatus == DeliveryStatus.SCHEDULED
                     || newStatus == DeliveryStatus.IN_TRANSIT
                     || newStatus == DeliveryStatus.RETURNED;
@@ -163,26 +176,53 @@ public class DeliveryService {
             throw new ValidationException("Invalid delivery status transition from " + current + " to " + newStatus);
         }
 
-        delivery.setStatus(newStatus);
-        if (remarks != null) delivery.setRemarks(remarks);
-        if (failureReason != null) delivery.setFailureReason(failureReason);
-
+        String actor = resolveActorUsername("SYSTEM");
         if (newStatus == DeliveryStatus.DELIVERED) {
+            // Update shipment status BEFORE marking delivery DELIVERED so ShipmentService releases vehicle & driver cleanly
+            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.DELIVERED, remarks, actor);
+            delivery.setStatus(DeliveryStatus.DELIVERED);
             delivery.setDeliveryDate(LocalDateTime.now());
-            // Sync with shipment
-            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.DELIVERED, remarks, "SYSTEM");
-        } else if (newStatus == DeliveryStatus.IN_TRANSIT) {
-            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.IN_TRANSIT, remarks, "SYSTEM");
-        } else if (newStatus == DeliveryStatus.OUT_FOR_DELIVERY) {
-            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.OUT_FOR_DELIVERY, remarks, "SYSTEM");
-        } else if (newStatus == DeliveryStatus.FAILED) {
-            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.FAILED_DELIVERY, failureReason, "SYSTEM");
-        } else if (newStatus == DeliveryStatus.RETURNED) {
-            shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.RETURNED, remarks, "SYSTEM");
+            if (remarks != null) delivery.setRemarks(remarks);
+            if (failureReason != null) delivery.setFailureReason(failureReason);
+            syncRouteStopOnProof(delivery.getRouteId(), delivery.getShipmentId());
+            if (delivery.getDriverId() != null) {
+                driverRepository.findById(delivery.getDriverId()).ifPresent(driver -> {
+                    driver.setTotalDeliveries(driver.getTotalDeliveries() + 1);
+                    driver.setSuccessfulDeliveries(driver.getSuccessfulDeliveries() + 1);
+                    recalculateDriverRating(driver);
+                    driverRepository.save(driver);
+                });
+            }
+        } else {
+            delivery.setStatus(newStatus);
+            if (remarks != null) delivery.setRemarks(remarks);
+            if (failureReason != null) delivery.setFailureReason(failureReason);
+            if (newStatus == DeliveryStatus.IN_TRANSIT) {
+                shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.IN_TRANSIT, remarks, actor);
+            } else if (newStatus == DeliveryStatus.OUT_FOR_DELIVERY) {
+                shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.OUT_FOR_DELIVERY, remarks, actor);
+            } else if (newStatus == DeliveryStatus.FAILED) {
+                shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.FAILED_DELIVERY,
+                        failureReason != null && !failureReason.isBlank() ? failureReason : remarks, actor);
+                if (delivery.getDriverId() != null) {
+                    driverRepository.findById(delivery.getDriverId()).ifPresent(driver -> {
+                        driver.setTotalDeliveries(driver.getTotalDeliveries() + 1);
+                        driverRepository.save(driver);
+                    });
+                }
+            } else if (newStatus == DeliveryStatus.RETURNED) {
+                shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.RETURNED, remarks, actor);
+            } else if (newStatus == DeliveryStatus.SCHEDULED && current == DeliveryStatus.FAILED) {
+                shipmentService.updateStatus(delivery.getShipmentId(), ShipmentStatus.PENDING,
+                        remarks != null ? remarks : "Delivery rescheduled", actor);
+            }
         }
 
         Delivery saved = deliveryRepository.save(delivery);
         auditLogService.recordCurrent("DELIVERY_STATUS_UPDATED", "DELIVERY", saved.getId(), "Delivery status updated to " + newStatus);
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("DELIVERY_UPDATED", saved.getId());
+        }
         return saved;
     }
 
@@ -195,8 +235,15 @@ public class DeliveryService {
                 || shipment.getStatus() != ShipmentStatus.OUT_FOR_DELIVERY) {
             throw new BusinessRuleException("Proof can only be submitted for an out-for-delivery shipment");
         }
+        if (delivery.getSignatureBase64() != null && !delivery.getSignatureBase64().isBlank()) {
+            throw new BusinessRuleException("Proof of delivery has already been submitted for delivery " + deliveryId);
+        }
+        validateEvidenceImage(request.getSignatureBase64(), "Customer signature");
+        if (request.getProofPhotoBase64() != null && !request.getProofPhotoBase64().isBlank()) {
+            validateEvidenceImage(request.getProofPhotoBase64(), "Delivery photograph");
+        }
 
-        delivery.setReceiverName(request.getReceiverName());
+        delivery.setReceiverName(request.getReceiverName().trim());
         delivery.setReceiverPhone(request.getReceiverPhone());
         delivery.setReceiverRelationship(request.getReceiverRelationship());
         delivery.setProofPhotoBase64(request.getProofPhotoBase64());
@@ -218,21 +265,24 @@ public class DeliveryService {
         delivery.setStatus(DeliveryStatus.DELIVERED);
         delivery.setDeliveryDate(LocalDateTime.now());
 
-        // Update shipment status
+        // Update shipment status cleanly; save delivery first so ShipmentService does not double-release
+        Delivery savedDelivery = deliveryRepository.save(delivery);
+        String actor = resolveActorUsername("DRIVER");
         shipmentService.updateStatus(shipment.getId(), ShipmentStatus.DELIVERED,
-                request.getRemarks() != null ? request.getRemarks() : "Delivered to " + request.getReceiverName(), "DRIVER");
+                request.getRemarks() != null ? request.getRemarks() : "Delivered to " + request.getReceiverName(), actor);
 
         // Release vehicle load
-        if (delivery.getVehicleId() != null) {
-            vehicleService.releaseShipment(delivery.getVehicleId(), shipment.getWeightKg(), shipment.getVolumeM3());
+        if (savedDelivery.getVehicleId() != null) {
+            vehicleService.releaseShipment(savedDelivery.getVehicleId(), shipment.getWeightKg(), shipment.getVolumeM3());
         }
 
-        Delivery savedDelivery = deliveryRepository.save(delivery);
+        // Sync matching RouteStop to COMPLETED and record actual arrival timestamp
+        syncRouteStopOnProof(savedDelivery.getRouteId(), shipment.getId());
 
         // Release driver assignment & update metrics
-        if (delivery.getDriverId() != null) {
-            driverService.release(delivery.getDriverId(), shipment.getId());
-            Driver driver = driverRepository.findById(delivery.getDriverId()).orElse(null);
+        if (savedDelivery.getDriverId() != null) {
+            driverService.release(savedDelivery.getDriverId(), shipment.getId());
+            Driver driver = driverRepository.findById(savedDelivery.getDriverId()).orElse(null);
             if (driver != null) {
                 driver.setTotalDeliveries(driver.getTotalDeliveries() + 1);
                 driver.setSuccessfulDeliveries(driver.getSuccessfulDeliveries() + 1);
@@ -244,17 +294,67 @@ public class DeliveryService {
         notificationService.addNotification(
                 NotificationType.DELIVERY_COMPLETED,
                 "Delivery Completed",
-                "Delivery " + savedDelivery.getId() + " confirmed delivered by receiver " + request.getReceiverName(),
+                "Delivery " + savedDelivery.getId() + " confirmed delivered by receiver " + savedDelivery.getReceiverName(),
                 savedDelivery.getId(),
                 null
         );
 
         if (auditLogService != null) {
             auditLogService.recordCurrent("POD_SUBMITTED", "DELIVERY", savedDelivery.getId(),
-                    "Proof of delivery submitted for shipment " + shipment.getId() + " received by " + request.getReceiverName());
+                    "Proof of delivery submitted for shipment " + shipment.getId() + " received by " + savedDelivery.getReceiverName());
+        }
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("POD_SUBMITTED", savedDelivery.getId());
         }
 
         return savedDelivery;
+    }
+
+    private void syncRouteStopOnProof(String routeId, String shipmentId) {
+        if (routeRepository == null || shipmentId == null) return;
+        if (routeId != null && !routeId.isBlank()) {
+            routeRepository.findById(routeId).ifPresent(route -> markMatchingStopCompleted(route, shipmentId));
+        }
+    }
+
+    private void markMatchingStopCompleted(Route route, String shipmentId) {
+        if (route.getStops() == null) return;
+        boolean updated = false;
+        for (RouteStop stop : route.getStops()) {
+            if (shipmentId.equalsIgnoreCase(stop.getShipmentId())
+                    && stop.getStatus() != StopStatus.COMPLETED) {
+                stop.setStatus(StopStatus.COMPLETED);
+                if (stop.getActualArrival() == null) {
+                    stop.setActualArrival(LocalDateTime.now());
+                }
+                updated = true;
+            }
+        }
+        if (updated) {
+            route.setUpdatedAt(LocalDateTime.now());
+            routeRepository.save(route);
+        }
+    }
+
+    private void validateEvidenceImage(String dataUri, String label) {
+        if (dataUri == null || dataUri.isBlank()) {
+            throw new BusinessRuleException(label + " is required.");
+        }
+        String trimmed = dataUri.trim();
+        if (trimmed.length() > MAX_EVIDENCE_BASE64_LENGTH) {
+            throw new BusinessRuleException(label + " exceeds the 5 MB limit.");
+        }
+        if (!trimmed.matches("^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\\s]+$")) {
+            throw new BusinessRuleException(label + " must be a valid PNG, JPG, WEBP, or GIF image.");
+        }
+    }
+
+    private String resolveActorUsername(String fallback) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
+            return auth.getName();
+        }
+        return fallback;
     }
 
     public Delivery recordCustomerFeedback(String deliveryId, Integer rating, String feedback, String remarks, String actingDriverId) {
@@ -308,31 +408,62 @@ public class DeliveryService {
         }
         deliveryRepository.save(delivery);
 
-        // 1. Release vehicle load
+        // 1. Release vehicle load & clear shipment-route links
         if (delivery.getVehicleId() != null) {
             vehicleService.releaseShipment(delivery.getVehicleId(), shipment.getWeightKg(), shipment.getVolumeM3());
         }
 
-        // 2. Release driver assignment
+        // 2. Release driver assignment & increment failed delivery total
         if (delivery.getDriverId() != null) {
             driverService.release(delivery.getDriverId(), shipment.getId());
+            driverRepository.findById(delivery.getDriverId()).ifPresent(driver -> {
+                driver.setTotalDeliveries(driver.getTotalDeliveries() + 1);
+                driverRepository.save(driver);
+            });
         }
 
-        // 3. Reset shipment assignments & record transition back to PENDING so dispatcher can reassign
+        String previousRouteId = shipment.getRouteId() != null ? shipment.getRouteId() : delivery.getRouteId();
+        if (routeRepository != null && previousRouteId != null && !previousRouteId.isBlank()) {
+            routeRepository.findById(previousRouteId).ifPresent(route -> {
+                boolean changed = false;
+                if (route.getShipmentIds() != null && route.getShipmentIds().removeIf(sid -> shipment.getId().equalsIgnoreCase(sid))) {
+                    changed = true;
+                }
+                if (route.getStops() != null) {
+                    route.getStops().stream()
+                            .filter(st -> shipment.getId().equalsIgnoreCase(st.getShipmentId()))
+                            .forEach(st -> st.setShipmentId(null));
+                    changed = true;
+                }
+                if (changed) {
+                    route.setUpdatedAt(LocalDateTime.now());
+                    routeRepository.save(route);
+                }
+            });
+        }
+
+        // 3. Reset shipment assignments & return safely to PENDING even from IN_TRANSIT/OUT_FOR_DELIVERY
+        ShipmentStatus oldShipmentStatus = shipment.getStatus();
         shipment.setDriverId(null);
         shipment.setVehicleId(null);
         shipment.setRouteId(null);
-        if (shipment.getStatus() == ShipmentStatus.OUT_FOR_DELIVERY) {
-            shipment.setStatus(ShipmentStatus.FAILED_DELIVERY);
-        }
+        shipment.setStatus(ShipmentStatus.PENDING);
+        shipment.setUpdatedAt(LocalDateTime.now());
         shipmentRepository.save(shipment);
 
-        // 4. Record status transition & history cleanly (FAILED_DELIVERY/DELAYED -> PENDING)
-        if (shipment.getStatus() == ShipmentStatus.PENDING) {
-            shipmentRepository.save(shipment);
-        } else {
-            shipmentService.updateStatus(shipment.getId(), ShipmentStatus.PENDING,
-                    "Delivery Exception: " + reason + (notes != null ? " (" + notes + ")" : "") + ". Returned to pending queue for reassignment.", "DISPATCHER");
+        if (shipmentHistoryRepository != null && oldShipmentStatus != ShipmentStatus.PENDING) {
+            String histRemarks = "Delivery Exception: " + (reason != null ? reason : "Exception")
+                    + (notes != null && !notes.isBlank() ? " (" + notes + ")" : "")
+                    + ". Returned to pending queue for reassignment.";
+            shipmentHistoryRepository.save(ShipmentHistory.builder()
+                    .id("SH-HIST-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                    .shipmentId(shipment.getId())
+                    .fromStatus(oldShipmentStatus)
+                    .toStatus(ShipmentStatus.PENDING)
+                    .remarks(histRemarks)
+                    .updatedBy(resolveActorUsername("DISPATCHER"))
+                    .timestamp(LocalDateTime.now())
+                    .build());
         }
 
         // 5. Audit log
@@ -347,6 +478,9 @@ public class DeliveryService {
                 delivery.getId(),
                 null
         );
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("DELIVERY_EXCEPTION_REASSIGNED", delivery.getId());
+        }
 
         return delivery;
     }

@@ -1,6 +1,7 @@
 package com.fleetops.dto;
 
 import com.fleetops.model.RouteStatus;
+import com.fleetops.model.ShipmentPriority;
 import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -42,6 +43,15 @@ public class CreateRouteRequest {
     private List<StopRequest> waypoints = new ArrayList<>();
 
     private LocalDate scheduledDate;
+    private String departureTime;
+    private String returnWarehouseId;
+    private ShipmentPriority priority;
+    private String description;
+    private Integer drivingDurationMin;
+    private Integer serviceDurationMin;
+    private String estimatedCompletionTime;
+    private String distanceSource;
+    private String calculationMetadata;
     private String driverId;
     private String vehicleId;
 

@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   Save
 } from "lucide-react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
-import L from "leaflet";
 import { routeService } from "../../services/routeService";
 import { shipmentService } from "../../services/shipmentService";
 import { vehicleService } from "../../services/vehicleService";
@@ -19,27 +17,8 @@ import { warehouseService } from "../../services/warehouseService";
 import { Breadcrumb } from "../../components/Breadcrumb";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
-
-const createIcon = (color, label) =>
-  L.divIcon({
-    className: "custom-leaflet-pin",
-    html: `<div style="
-      background-color: ${color};
-      color: white;
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: bold;
-      font-size: 11px;
-      box-shadow: 0 3px 6px rgba(0,0,0,0.3);
-      border: 2px solid white;
-    ">${label}</div>`,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13]
-  });
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
+import { CorridorRouteMap } from "../../components/maps/CorridorRouteMap";
 
 export const RouteOptimizationPage = () => {
   const navigate = useNavigate();
@@ -121,8 +100,8 @@ export const RouteOptimizationPage = () => {
       const selectedShipments = shipments.filter((s) => selectedShipmentIds.includes(s.id));
       const stops = selectedShipments.map((s, i) => ({
         sequence: i + 1,
-        address: s.deliveryAddress,
-        city: s.deliveryAddress.split(",").pop()?.trim() || "City",
+        address: s.deliveryAddress || "Delivery Stop",
+        city: (s.deliveryAddress || "").split(",").pop()?.trim() || "City",
         lat: s.deliveryLat,
         lng: s.deliveryLng,
         shipmentId: s.id,
@@ -148,6 +127,8 @@ export const RouteOptimizationPage = () => {
     if (!result) return;
     setIsSaving(true);
     try {
+      const optimizedStops = Array.isArray(result.optimizedStops) ? result.optimizedStops : [];
+      const finalStop = optimizedStops[optimizedStops.length - 1] || null;
       const created = await routeService.create({
         name: `AI Optimized Route (${new Date().toLocaleDateString()})`,
         warehouseId: selectedWarehouseId,
@@ -155,7 +136,11 @@ export const RouteOptimizationPage = () => {
         originAddress: startLocation,
         originLat: startLat,
         originLng: startLng,
-        stops: result.optimizedStops,
+        destinationAddress: finalStop?.address || startLocation,
+        destinationLat: finalStop?.lat ?? startLat,
+        destinationLng: finalStop?.lng ?? startLng,
+        scheduledDate: new Date().toISOString().split("T")[0],
+        stops: optimizedStops,
         totalDistanceKm: result.optimizedDistanceKm,
         estimatedDurationMin: Math.round((result.optimizedDistanceKm / 60) * 60),
         vehicleId: selectedVehicleId || undefined,
@@ -177,35 +162,35 @@ export const RouteOptimizationPage = () => {
 
   if (loading) return <LoadingSpinner fullPage message="Loading shipments and fleet for optimization..." />;
 
-  const originCoord = [startLat, startLng];
-  const polylinePoints = result ? [originCoord, ...result.optimizedStops.map((s) => [s.lat, s.lng])] : [];
-
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       <Breadcrumb items={[{ label: "Routes", path: "/routes" }, { label: "AI Route Optimizer" }]} />
-      <div className="flex items-center space-x-3">
-        <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-sm">
-          <Zap className="w-6 h-6" />
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center space-x-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-sm shrink-0">
+            <Zap className="w-6 h-6" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">AI Multi-Stop Route Optimization Engine</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Nearest-Neighbor heuristic optimizer with Haversine distance calculations.
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">AI Multi-Stop Route Optimization Engine</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Nearest-Neighbor heuristic optimizer with Haversine distance calculations.
-          </p>
-        </div>
+        <ContextualHelpButton topicId="dispatcher-routes-stops" label="Route Optimizer Help" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Shipments checklist */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-              <Package className="w-4 h-4 text-primary" />
+              <Package className="w-4 h-4 text-primary shrink-0" />
               <span>1. Select Shipments ({selectedShipmentIds.length} Selected)</span>
             </h3>
-            <span className="text-xs text-slate-400">{shipments.length} Pending Shipments</span>
+            <span className="text-xs text-slate-400 shrink-0">{shipments.length} Pending Shipments</span>
           </div>
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 pr-2">
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 pr-1 sm:pr-2">
             {shipments.length > 0 ? (
               shipments.map((s) => {
                 const isSelected = selectedShipmentIds.includes(s.id);
@@ -213,23 +198,23 @@ export const RouteOptimizationPage = () => {
                   <div
                     key={s.id}
                     onClick={() => toggleShipmentSelect(s.id)}
-                    className={`py-3 px-3 rounded-xl flex items-center justify-between cursor-pointer transition-colors ${
+                    className={`py-3 px-2.5 sm:px-3 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       isSelected ? "bg-blue-50/70 border border-blue-200" : "hover:bg-slate-50"
                     }`}
                   >
-                    <div className="flex items-center space-x-3">
+                    <div className="flex items-start sm:items-center space-x-2.5 sm:space-x-3 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => {}}
-                        className="w-4 h-4 text-primary rounded border-slate-300 pointer-events-none"
+                        className="w-4 h-4 text-primary rounded border-slate-300 pointer-events-none shrink-0 mt-0.5 sm:mt-0"
                       />
-                      <div>
-                        <div className="flex items-center space-x-2">
-                          <span className="font-semibold text-xs text-slate-800">{s.customerName}</span>
-                          <span className="text-[10px] font-mono text-slate-400">#{s.id}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-semibold text-xs text-slate-800 break-words">{s.customerName}</span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">#{s.id}</span>
                         </div>
-                        <p className="text-[11px] text-slate-500 truncate max-w-sm">{s.deliveryAddress}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{s.deliveryAddress}</p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -299,11 +284,15 @@ export const RouteOptimizationPage = () => {
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
               >
                 <option value="">-- Optional Driver --</option>
-                {drivers.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.city || "Fleet"} • {d.status})
-                  </option>
-                ))}
+                {drivers.map((d) => {
+                  const unverified = d.verificationStatus && d.verificationStatus !== "VERIFIED";
+                  const unavailable = d.status === "ON_LEAVE" || d.status === "INACTIVE";
+                  return (
+                    <option key={d.id} value={d.id} disabled={unverified || unavailable}>
+                      {d.name} ({unverified ? `Unverified: ${d.verificationStatus}` : `${d.city || "Fleet"} • ${d.status}`})
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <button
@@ -328,12 +317,12 @@ export const RouteOptimizationPage = () => {
       {/* Results */}
       {result && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
-              <div className="p-3 rounded-xl bg-blue-50 text-primary">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
+              <div className="p-3 rounded-xl bg-blue-50 text-primary shrink-0">
                 <TrendingDown className="w-6 h-6" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-slate-400 font-semibold uppercase">Total Distance</p>
                 <p className="text-xl font-extrabold text-slate-900 mt-0.5">{result.optimizedDistanceKm.toFixed(1)} km</p>
                 <p className="text-[11px] text-emerald-600 font-semibold">
@@ -341,31 +330,31 @@ export const RouteOptimizationPage = () => {
                 </p>
               </div>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
-              <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
+              <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600 shrink-0">
                 <Clock className="w-6 h-6" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-slate-400 font-semibold uppercase">Time Saved</p>
                 <p className="text-xl font-extrabold text-slate-900 mt-0.5">{result.timeSavedMin} min</p>
                 <p className="text-[11px] text-slate-500">vs original sequence</p>
               </div>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
-              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
+              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600 shrink-0">
                 <TrendingDown className="w-6 h-6" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-slate-400 font-semibold uppercase">Original Distance</p>
                 <p className="text-xl font-extrabold text-slate-900 mt-0.5">{result.originalDistanceKm.toFixed(1)} km</p>
                 <p className="text-[11px] text-slate-500">before optimization</p>
               </div>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
-              <div className="p-3 rounded-xl bg-amber-50 text-amber-600">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-4">
+              <div className="p-3 rounded-xl bg-amber-50 text-amber-600 shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-slate-400 font-semibold uppercase">Total Stops</p>
                 <p className="text-xl font-extrabold text-slate-900 mt-0.5">{result.optimizedStops.length} Drops</p>
                 <p className="text-[11px] text-slate-500">TSP sequenced</p>
@@ -378,27 +367,21 @@ export const RouteOptimizationPage = () => {
               <div className="p-4 border-b border-slate-100">
                 <h3 className="text-sm font-bold text-slate-900">Optimized Route Map</h3>
               </div>
-              <div className="h-96 w-full">
-                <MapContainer center={originCoord} zoom={8} scrollWheelZoom={false} className="h-full w-full">
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  <Marker position={originCoord} icon={createIcon("#10B981", "Hub")}>
-                    <Popup>{startLocation}</Popup>
-                  </Marker>
-                  {result.optimizedStops.map((s, idx) => (
-                    <Marker key={idx} position={[s.lat, s.lng]} icon={createIcon("#2563EB", String(idx + 1))}>
-                      <Popup>
-                        <div className="text-xs">
-                          <p className="font-bold">Stop #{idx + 1}</p>
-                          <p>{s.address}</p>
-                        </div>
-                      </Popup>
-                    </Marker>
-                  ))}
-                  <Polyline positions={polylinePoints} color="#10B981" weight={4} />
-                </MapContainer>
+              <div className="p-4">
+                <CorridorRouteMap
+                  origin={{
+                    name: startLocation || "Origin Hub",
+                    address: startLocation || "",
+                    lat: startLat,
+                    lng: startLng
+                  }}
+                  stops={(result.optimizedStops || []).map((s, idx) => ({
+                    ...s,
+                    sequence: idx + 1,
+                    isExisting: false
+                  }))}
+                  heightClass="h-64 sm:h-80 lg:h-96"
+                />
               </div>
             </div>
 

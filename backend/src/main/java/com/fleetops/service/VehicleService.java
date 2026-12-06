@@ -6,6 +6,7 @@ import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.Route;
 import com.fleetops.model.RouteStatus;
 import com.fleetops.model.Shipment;
+import com.fleetops.model.ShipmentStatus;
 import com.fleetops.model.Vehicle;
 import com.fleetops.model.VehicleStatus;
 import com.fleetops.model.VehicleType;
@@ -126,8 +127,20 @@ public class VehicleService {
         if (request.getManufacturer() != null) vehicle.setManufacturer(request.getManufacturer());
         if (request.getModel() != null) vehicle.setModel(request.getModel());
         if (request.getType() != null) vehicle.setType(request.getType());
-        if (request.getMaxWeightKg() > 0) vehicle.setMaxWeightKg(request.getMaxWeightKg());
-        if (request.getMaxVolumeM3() > 0) vehicle.setMaxVolumeM3(request.getMaxVolumeM3());
+        if (request.getMaxWeightKg() > 0) {
+            if (request.getMaxWeightKg() < vehicle.getCurrentWeightKg()) {
+                throw new BusinessRuleException("Max weight capacity (" + request.getMaxWeightKg()
+                        + " kg) cannot be lower than current allocated load (" + vehicle.getCurrentWeightKg() + " kg).");
+            }
+            vehicle.setMaxWeightKg(request.getMaxWeightKg());
+        }
+        if (request.getMaxVolumeM3() > 0) {
+            if (request.getMaxVolumeM3() < vehicle.getCurrentVolumeM3()) {
+                throw new BusinessRuleException("Max volume capacity (" + request.getMaxVolumeM3()
+                        + " m3) cannot be lower than current allocated volume (" + vehicle.getCurrentVolumeM3() + " m3).");
+            }
+            vehicle.setMaxVolumeM3(request.getMaxVolumeM3());
+        }
         if (request.getFuelType() != null) vehicle.setFuelType(request.getFuelType());
         if (request.getFuelTankCapacityL() > 0) vehicle.setFuelTankCapacityL(request.getFuelTankCapacityL());
         if (request.getStatus() != null) vehicle.setStatus(request.getStatus());
@@ -155,6 +168,16 @@ public class VehicleService {
 
     public void delete(String id) {
         if (!vehicleRepository.existsById(id)) throw new ResourceNotFoundException("Vehicle not found with ID: " + id);
+        if (routeRepository != null && routeRepository.findByVehicleId(id).stream()
+                .anyMatch(r -> r.getStatus() == RouteStatus.ACTIVE || r.getStatus() == RouteStatus.PLANNED)) {
+            throw new BusinessRuleException("Cannot delete vehicle while assigned to an active or planned route.");
+        }
+        if (shipmentRepository != null && shipmentRepository.findByVehicleId(id).stream()
+                .anyMatch(s -> s.getStatus() != ShipmentStatus.DELIVERED
+                        && s.getStatus() != ShipmentStatus.CANCELLED
+                        && s.getStatus() != ShipmentStatus.RETURNED)) {
+            throw new BusinessRuleException("Cannot delete vehicle with active assigned shipments.");
+        }
         auditLogService.recordCurrent("VEHICLE_DELETED", "VEHICLE", id, "Vehicle deleted from fleet by administrator");
         vehicleRepository.deleteById(id);
     }
@@ -244,6 +267,12 @@ public class VehicleService {
         Shipment shipment = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
 
+        if (shipment.getStatus() == ShipmentStatus.DELIVERED
+                || shipment.getStatus() == ShipmentStatus.CANCELLED
+                || shipment.getStatus() == ShipmentStatus.RETURNED) {
+            throw new BusinessRuleException("Cannot allocate a shipment with terminal status: " + shipment.getStatus());
+        }
+
         String previousVehicleId = shipment.getVehicleId();
         if (previousVehicleId != null && !previousVehicleId.isBlank()) {
             if (previousVehicleId.equalsIgnoreCase(vehicleId)) {
@@ -291,12 +320,38 @@ public class VehicleService {
     public void releaseShipment(String vehicleId, double weightKg, double volumeM3) {
         Vehicle vehicle = vehicleRepository.findByIdWithLock(vehicleId).orElse(null);
         if (vehicle != null) {
-            vehicle.setCurrentWeightKg(Math.max(0, vehicle.getCurrentWeightKg() - weightKg));
-            vehicle.setCurrentVolumeM3(Math.max(0, vehicle.getCurrentVolumeM3() - volumeM3));
-            if (vehicle.getCurrentWeightKg() == 0 && vehicle.getStatus() == VehicleStatus.ASSIGNED) {
+            double nextWeight = Math.max(0, vehicle.getCurrentWeightKg() - weightKg);
+            double nextVolume = Math.max(0, vehicle.getCurrentVolumeM3() - volumeM3);
+            vehicle.setCurrentWeightKg(nextWeight < 0.001 ? 0.0 : nextWeight);
+            vehicle.setCurrentVolumeM3(nextVolume < 0.001 ? 0.0 : nextVolume);
+            if (vehicle.getCurrentWeightKg() == 0.0 && vehicle.getCurrentVolumeM3() == 0.0
+                    && (vehicle.getStatus() == VehicleStatus.ASSIGNED || vehicle.getStatus() == VehicleStatus.IN_TRANSIT)) {
                 vehicle.setStatus(VehicleStatus.AVAILABLE);
             }
             vehicleRepository.save(vehicle);
         }
+    }
+
+    public void adjustAllocatedLoad(String vehicleId, double deltaWeightKg, double deltaVolumeM3) {
+        if (vehicleId == null || vehicleId.isBlank()) return;
+        if (Double.compare(deltaWeightKg, 0.0) == 0 && Double.compare(deltaVolumeM3, 0.0) == 0) return;
+
+        Vehicle vehicle = vehicleRepository.findByIdWithLock(vehicleId)
+                .orElseGet(() -> vehicleRepository.findById(vehicleId).orElse(null));
+        if (vehicle == null) return;
+
+        double updatedWeight = vehicle.getCurrentWeightKg() + deltaWeightKg;
+        double updatedVolume = vehicle.getCurrentVolumeM3() + deltaVolumeM3;
+        if (deltaWeightKg > 0 && updatedWeight > vehicle.getMaxWeightKg()) {
+            throw new BusinessRuleException("Updated shipment weight exceeds assigned vehicle capacity (" + vehicle.getRegistrationNumber() + ").");
+        }
+        if (deltaVolumeM3 > 0 && updatedVolume > vehicle.getMaxVolumeM3()) {
+            throw new BusinessRuleException("Updated shipment volume exceeds assigned vehicle capacity (" + vehicle.getRegistrationNumber() + ").");
+        }
+        double cleanWeight = Math.max(0, updatedWeight);
+        double cleanVolume = Math.max(0, updatedVolume);
+        vehicle.setCurrentWeightKg(cleanWeight < 0.001 ? 0.0 : cleanWeight);
+        vehicle.setCurrentVolumeM3(cleanVolume < 0.001 ? 0.0 : cleanVolume);
+        vehicleRepository.save(vehicle);
     }
 }

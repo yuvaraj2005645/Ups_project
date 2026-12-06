@@ -32,6 +32,56 @@ public class DriverPortalController {
     private final DriverOperationsService driverOperationsService;
     private final DeliveryService deliveryService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fleetops.service.DashboardEventService dashboardEventService;
+
+    @GetMapping(value = "/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN', 'DISPATCHER')")
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter streamDriverEvents() {
+        return dashboardEventService != null
+                ? dashboardEventService.subscribeDriverStream()
+                : new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(1000L);
+    }
+
+    @GetMapping("/inspections/all")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<List<VehicleInspection>>> getAllInspections() {
+        return ResponseEntity.ok(ApiResponse.ok(driverOperationsService.getAllInspections()));
+    }
+
+    @GetMapping("/trip-logs/all")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ApiResponse<List<TripLog>>> getAllTripLogs() {
+        return ResponseEntity.ok(ApiResponse.ok(driverOperationsService.getAllTripLogs()));
+    }
+
+    @GetMapping("/profile-activity")
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<AuditLog>>> getMyProfileActivity(
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
+        }
+        return ResponseEntity.ok(ApiResponse.ok(driverOperationsService.getMyProfileActivity(userDetails.getUsername())));
+    }
+
+    @PostMapping("/deliveries/{deliveryId}/exception")
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Delivery>> reportDeliveryException(
+            @PathVariable String deliveryId,
+            @RequestBody Map<String, String> payload,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
+        }
+        String reason = payload != null ? payload.get("reason") : null;
+        String notes = payload != null ? payload.get("notes") : null;
+        Delivery updated = driverOperationsService.reportDeliveryException(deliveryId, reason, notes, userDetails.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok("Delivery exception recorded", updated));
+    }
+
     @GetMapping("/dashboard")
     @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
     public ResponseEntity<ApiResponse<DriverDashboardResponse>> getDriverDashboard(
@@ -146,7 +196,7 @@ public class DriverPortalController {
         }
         Driver driver = driverService.findByEmail(userDetails.getUsername());
         boolean isAdmin = userDetails.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
         Object rawRating = payload != null ? payload.get("customerRating") : null;
         Integer rating = null;
         if (rawRating != null && !String.valueOf(rawRating).isBlank()) {

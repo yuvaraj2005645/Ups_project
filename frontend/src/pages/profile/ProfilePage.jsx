@@ -570,13 +570,13 @@ export const ProfilePage = () => {
       {/* First Row: Personal Information + Security & Password */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* Card 1: Personal Information */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
-          <div className="flex items-center justify-between pb-3 mb-5 border-b border-slate-100">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-5 border-b border-slate-100">
             <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-              <User className="w-4 h-4 text-[#2563EB]" />
+              <User className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span>Personal Information</span>
             </div>
-            <span className="text-[11px] font-mono text-slate-400">{displayUser?.id || ""}</span>
+            <span className="text-[11px] font-mono text-slate-400 break-all">{displayUser?.id || ""}</span>
           </div>
 
           <form onSubmit={handleUpdateProfile} className="space-y-4 text-xs flex-1 flex flex-col">
@@ -730,10 +730,10 @@ export const ProfilePage = () => {
         </div>
 
         {/* Card 2: Security & Password */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
-          <div className="flex items-center justify-between pb-3 mb-5 border-b border-slate-100">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-5 border-b border-slate-100">
             <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-              <Lock className="w-4 h-4 text-[#2563EB]" />
+              <Lock className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span>Security &amp; Password</span>
             </div>
             <span className="text-[11px] text-slate-400">Invalidates all active tokens</span>
@@ -751,13 +751,13 @@ export const ProfilePage = () => {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
                 <button
                   type="button"
                   onClick={() => setShowCurrentPw((p) => !p)}
                   aria-label={showCurrentPw ? "Hide current password" : "Show current password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600"
                 >
                   {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -777,13 +777,13 @@ export const ProfilePage = () => {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 8 characters with complexity"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewPw((p) => !p)}
                   aria-label={showNewPw ? "Hide new password" : "Show new password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600"
                 >
                   {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -949,42 +949,67 @@ export const ProfilePage = () => {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="py-3 px-4 font-bold">Date &amp; Time</th>
-                    <th className="py-3 px-4 font-bold">Device</th>
-                    <th className="py-3 px-4 font-bold">IP Address</th>
-                    <th className="py-3 px-4 font-bold">Status</th>
-                    <th className="py-3 px-4 font-bold">Location</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loginHistory.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
-                        {formatDateTime(item.loginAt)}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">{item.device || "Unknown Browser"}</td>
-                      <td className="py-3 px-4 font-mono text-slate-600">{item.ipAddress || "Not recorded"}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            item.status === "SUCCESS"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-rose-50 text-rose-700 border-rose-200"
-                          }`}
-                        >
-                          {item.status === "SUCCESS" ? "Successful" : "Failed"}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-500">{item.location || "Not recorded"}</td>
+            <>
+              <div className="md:hidden space-y-2.5">
+                {loginHistory.map((item) => (
+                  <div key={`mob-${item.id}`} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">{formatDateTime(item.loginAt)}</span>
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          item.status === "SUCCESS"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                      >
+                        {item.status === "SUCCESS" ? "Successful" : "Failed"}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 break-words">{item.device || "Unknown Browser"}</p>
+                    <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="font-mono">{item.ipAddress || "Not recorded"}</span>
+                      <span>{item.location || "Not recorded"}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="py-3 px-4 font-bold">Date &amp; Time</th>
+                      <th className="py-3 px-4 font-bold">Device</th>
+                      <th className="py-3 px-4 font-bold">IP Address</th>
+                      <th className="py-3 px-4 font-bold">Status</th>
+                      <th className="py-3 px-4 font-bold">Location</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {loginHistory.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+                          {formatDateTime(item.loginAt)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">{item.device || "Unknown Browser"}</td>
+                        <td className="py-3 px-4 font-mono text-slate-600">{item.ipAddress || "Not recorded"}</td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              item.status === "SUCCESS"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-rose-50 text-rose-700 border-rose-200"
+                            }`}
+                          >
+                            {item.status === "SUCCESS" ? "Successful" : "Failed"}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500">{item.location || "Not recorded"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -992,15 +1017,15 @@ export const ProfilePage = () => {
       {/* Third Row: Two-Factor Authentication + Notification Preferences */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* Card 3: Two-Factor Authentication */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
           <div className="space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-                <KeyRound className="w-4 h-4 text-[#2563EB]" />
+                <KeyRound className="w-4 h-4 text-[#2563EB] shrink-0" />
                 <span>Two-Factor Authentication (2FA)</span>
               </div>
               <span
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border shrink-0 ${
                   twoFactorStatus.enabled
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-slate-100 text-slate-600 border-slate-200"
@@ -1012,12 +1037,12 @@ export const ProfilePage = () => {
 
             <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200/80 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-semibold text-slate-800">
-                <Mail className="w-4 h-4 text-[#2563EB]" />
+                <Mail className="w-4 h-4 text-[#2563EB] shrink-0" />
                 <span>Email One-Time Passcode (OTP)</span>
               </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
+              <p className="text-[11px] text-slate-500 leading-relaxed break-words">
                 Adds a second layer of account protection by requiring a time-limited 6-digit code sent to{" "}
-                <strong className="text-slate-700">{displayUser?.email}</strong> when signing in.
+                <strong className="text-slate-700 break-all">{displayUser?.email}</strong> when signing in.
               </p>
               {twoFactorStatus.enabled && twoFactorStatus.enabledAt && (
                 <p className="text-[11px] text-emerald-700 font-medium pt-1">
@@ -1104,12 +1129,12 @@ export const ProfilePage = () => {
         {/* Card 4: Notification Preferences */}
         <form
           onSubmit={handleSavePreferences}
-          className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4"
+          className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4"
         >
           <div>
-            <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-                <Bell className="w-4 h-4 text-[#2563EB]" />
+                <Bell className="w-4 h-4 text-[#2563EB] shrink-0" />
                 <span>Notification Preferences</span>
               </div>
               <span className="text-[11px] text-slate-400">Saved per user account</span>
@@ -1150,7 +1175,7 @@ export const ProfilePage = () => {
           <button
             type="submit"
             disabled={isSavingPrefs}
-            className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
+            className="w-full py-2.5 min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             {isSavingPrefs ? (
               <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1186,7 +1211,7 @@ export const ProfilePage = () => {
           }
         }}
         title="Disable Two-Factor Authentication"
-        maxWidth="max-w-md"
+        maxWidth="md"
       >
         <form onSubmit={handleDisableTwoFactor} className="space-y-4 text-xs">
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5">

@@ -19,6 +19,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { Breadcrumb } from "../../components/Breadcrumb";
 import { useToast } from "../../components/Toast";
+import { subscribeOpsSync } from "../../utils/opsSync";
 export const ShipmentDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -36,9 +37,9 @@ export const ShipmentDetailPage = () => {
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [selectedRouteId, setSelectedRouteId] = useState("");
   const [isAssigning, setIsAssigning] = useState(false);
-  const fetchShipmentData = useCallback(async () => {
+  const fetchShipmentData = useCallback(async ({ silent = false } = {}) => {
     if (!id) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [shipmentData, historyData, driverList, vehicleList, routeList] = await Promise.all([
         shipmentService.getById(id),
@@ -60,13 +61,17 @@ export const ShipmentDetailPage = () => {
       }
     } catch (err) {
       console.error(err);
-      error("Failed to load shipment details", "The requested record could not be loaded.");
+      if (!silent) {
+        error("Failed to load shipment details", "The requested record could not be loaded.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, error]);
   useEffect(() => {
     fetchShipmentData();
+    const unsub = subscribeOpsSync(() => fetchShipmentData({ silent: true }));
+    return () => unsub();
   }, [fetchShipmentData]);
   const handleStatusUpdate = async (e) => {
     e.preventDefault();
@@ -88,11 +93,15 @@ export const ShipmentDetailPage = () => {
   const handleAssignment = async (e) => {
     e.preventDefault();
     if (!id) return;
+    if (!selectedDriverId || !selectedVehicleId) {
+      error("Selection Required", "Select both an eligible driver and an available vehicle before assigning.");
+      return;
+    }
     setIsAssigning(true);
     try {
       const updated = await shipmentService.assign(id, {
-        driverId: selectedDriverId || void 0,
-        vehicleId: selectedVehicleId || void 0,
+        driverId: selectedDriverId,
+        vehicleId: selectedVehicleId,
         routeId: selectedRouteId || void 0
       });
       setShipment(updated);
@@ -141,41 +150,42 @@ export const ShipmentDetailPage = () => {
     ]}
   />{
     /* Header bar */
-  }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div className="flex items-center space-x-3"><button
+  }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div className="flex items-start sm:items-center space-x-3 min-w-0"><button
     onClick={() => navigate("/shipments")}
-    className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
-  ><ArrowLeft className="w-5 h-5" /></button><div><div className="flex items-center space-x-3"><h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                Shipment #{shipment.id.slice(-6).toUpperCase()}</h2><StatusBadge status={shipment.status} /><StatusBadge status={shipment.priority} type="priority" /></div><p className="text-xs text-slate-500 mt-0.5">
+    aria-label="Back to Shipments"
+    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
+  ><ArrowLeft className="w-5 h-5" /></button><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold text-slate-900 tracking-tight break-words">
+                Shipment #{shipment.id.slice(-6).toUpperCase()}</h2><StatusBadge status={shipment.status} /><StatusBadge status={shipment.priority} type="priority" /></div><p className="text-xs text-slate-500 mt-1 break-words">
               Customer: <span className="font-semibold text-slate-700">{shipment.customerName}</span> &bull;
-              Created: {new Date(shipment.createdAt).toLocaleString()}</p></div></div><div className="flex items-center space-x-2.5"><button
+              Created: {new Date(shipment.createdAt).toLocaleString()}</p></div></div><div className="flex flex-wrap items-center gap-2.5 shrink-0"><button
     onClick={() => navigate(`/shipments/${shipment.id}/track`)}
-    className="inline-flex items-center px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+    className="inline-flex items-center px-3.5 py-2 min-h-[40px] rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 transition-colors"
   ><Navigation className="w-4 h-4 mr-1.5" />
             Track Journey
           </button></div></div><div className="grid grid-cols-1 lg:grid-cols-3 gap-6">{
     /* Left Column: Shipment Specs & Locations */
   }<div className="lg:col-span-2 space-y-6">{
     /* Main Info Card */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><Package className="w-4 h-4 text-primary" /><span>Consignment Specifications</span></h3><div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-100"><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Weight</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.weightKg} kg</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Volume</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.volumeM3} m&sup3;</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Quantity</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.quantity || 1} units</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Expected By</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.expectedDeliveryDate ? new Date(shipment.expectedDeliveryDate).toLocaleDateString() : "N/A"}</p></div></div><div><p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Item Description</p><p className="text-sm text-slate-800 mt-1">{shipment.packageDescription}</p></div>{shipment.notes && <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900"><span className="font-bold">Handling Notes:</span> {shipment.notes}</div>}</div>{
+  }<div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><Package className="w-4 h-4 text-primary shrink-0" /><span>Consignment Specifications</span></h3><div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-100"><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Weight</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.weightKg} kg</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Volume</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.volumeM3} m&sup3;</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Quantity</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.quantity || 1} units</p></div><div><p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Expected By</p><p className="text-base font-bold text-slate-800 mt-0.5">{shipment.expectedDeliveryDate ? new Date(shipment.expectedDeliveryDate).toLocaleDateString() : "N/A"}</p></div></div><div><p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Item Description</p><p className="text-sm text-slate-800 mt-1 break-words">{shipment.packageDescription}</p></div>{shipment.notes && <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 break-words"><span className="font-bold">Handling Notes:</span> {shipment.notes}</div>}</div>{
     /* Route & Address Points */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><MapPin className="w-4 h-4 text-primary" /><span>Route & Waypoints</span></h3><div className="relative pl-6 border-l-2 border-primary/30 space-y-6 ml-2">{
+  }<div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><MapPin className="w-4 h-4 text-primary shrink-0" /><span>Route & Waypoints</span></h3><div className="relative pl-6 border-l-2 border-primary/30 space-y-6 ml-2">{
     /* Pickup Point */
-  }<div className="relative"><div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-primary ring-4 ring-blue-50" /><div><span className="text-[11px] font-bold text-primary uppercase tracking-wider">Origin (Pickup)</span><p className="text-sm font-semibold text-slate-800 mt-0.5">{shipment.pickupAddress}</p><p className="text-xs text-slate-400 font-mono mt-0.5">
+  }<div className="relative"><div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-primary ring-4 ring-blue-50" /><div><span className="text-[11px] font-bold text-primary uppercase tracking-wider">Origin (Pickup)</span><p className="text-sm font-semibold text-slate-800 mt-0.5 break-words">{shipment.pickupAddress}</p><p className="text-xs text-slate-400 font-mono mt-0.5 break-all">
                     Lat: {shipment.pickupLat}, Lng: {shipment.pickupLng}</p></div></div>{
     /* Delivery Point */
   }<div className="relative"><div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-emerald-600 ring-4 ring-emerald-50" /><div><span className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">
                     Destination (Delivery)
-                  </span><p className="text-sm font-semibold text-slate-800 mt-0.5">{shipment.deliveryAddress}</p><p className="text-xs text-slate-400 font-mono mt-0.5">
+                  </span><p className="text-sm font-semibold text-slate-800 mt-0.5 break-words">{shipment.deliveryAddress}</p><p className="text-xs text-slate-400 font-mono mt-0.5 break-all">
                     Lat: {shipment.deliveryLat}, Lng: {shipment.deliveryLng}</p></div></div></div></div>{
     /* Shipment Timeline & Audit Log */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><History className="w-4 h-4 text-primary" /><span>Status Audit History</span></h3>{history.length > 0 ? <div className="space-y-3">{history.map((h, i) => <div
+  }<div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><History className="w-4 h-4 text-primary shrink-0" /><span>Status Audit History</span></h3>{history.length > 0 ? <div className="space-y-3">{history.map((h, i) => <div
     key={h.id || i}
-    className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-start justify-between text-xs"
-  ><div><div className="flex items-center space-x-2"><span className="font-semibold text-slate-700">{h.fromStatus ? `${h.fromStatus} \u2192 ${h.toStatus}` : h.toStatus}</span><span className="text-[10px] text-slate-400">by {h.updatedBy || "System"}</span></div>{h.remarks && <p className="text-slate-500 mt-1 italic">"{h.remarks}"</p>}</div><span className="text-[11px] text-slate-400 shrink-0 font-mono">{h.timestamp ? new Date(h.timestamp).toLocaleString() : ""}</span></div>)}</div> : <p className="text-xs text-slate-400 italic">No transition events recorded yet.</p>}</div></div>{
+    className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 text-xs"
+  ><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-700 break-words">{h.fromStatus ? `${h.fromStatus} \u2192 ${h.toStatus}` : h.toStatus}</span><span className="text-[10px] text-slate-400">by {h.updatedBy || "System"}</span></div>{h.remarks && <p className="text-slate-500 mt-1 italic break-words">"{h.remarks}"</p>}</div><span className="text-[11px] text-slate-400 shrink-0 font-mono">{h.timestamp ? new Date(h.timestamp).toLocaleString() : ""}</span></div>)}</div> : <p className="text-xs text-slate-400 italic">No transition events recorded yet.</p>}</div></div>{
     /* Right Column: Assignments & Status Controls */
   }<div className="space-y-6">{
     /* Status Update Panel */
-  }<div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><CheckCircle2 className="w-4 h-4 text-primary" /><span>Update Fulfillment Status</span></h3><form onSubmit={handleStatusUpdate} className="space-y-3"><div><label className="block text-xs font-semibold text-slate-700 mb-1">New Status</label><select
+  }<div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"><h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2"><CheckCircle2 className="w-4 h-4 text-primary" /><span>Update Fulfillment Status</span></h3><form onSubmit={handleStatusUpdate} className="space-y-3"><div><label className="block text-xs font-semibold text-slate-700 mb-1">New Status</label><select
     value={newStatus}
     onChange={(e) => setNewStatus(e.target.value)}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
@@ -195,8 +205,11 @@ export const ShipmentDetailPage = () => {
     value={selectedDriverId}
     onChange={(e) => setSelectedDriverId(e.target.value)}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-  ><option value="">-- No Driver Assigned --</option>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.status})
-                    </option>)}</select>{assignedDriver && <p className="text-[11px] text-emerald-600 mt-1">
+  ><option value="">-- No Driver Assigned --</option>{drivers.map((d) => {
+    const unverified = d.verificationStatus && d.verificationStatus !== "VERIFIED";
+    const inactive = d.status === "ON_LEAVE" || d.status === "INACTIVE";
+    return <option key={d.id} value={d.id} disabled={(unverified || inactive) && d.id !== shipment.driverId}>{d.name} ({unverified ? `Unverified: ${d.verificationStatus}` : d.status})</option>;
+  })}</select>{assignedDriver && <p className="text-[11px] text-emerald-600 mt-1">
                     Current: {assignedDriver.name} &bull; {assignedDriver.phone}</p>}</div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Vehicle</label><select
     value={selectedVehicleId}
     onChange={(e) => setSelectedVehicleId(e.target.value)}

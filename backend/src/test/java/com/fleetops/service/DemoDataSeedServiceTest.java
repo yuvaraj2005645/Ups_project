@@ -145,5 +145,18 @@ class DemoDataSeedServiceTest {
         assertEquals(0, secondRun.get("shipmentsInserted"));
         assertEquals(0, secondRun.get("deliveriesInserted"));
         assertEquals(0, secondRun.get("auditLogsInserted"));
+
+        // Verify seeded Salem and Tiruchirappalli shipments use true city coords rather than Kolar offsets
+        Shipment salem = shipments.get("SH-DEMO-52");
+        assertNotNull(salem);
+        assertTrue(salem.getDeliveryAddress().contains("Salem"));
+        assertTrue(salem.getDeliveryLat() > 11.4 && salem.getDeliveryLat() < 11.8);
+        assertTrue(salem.getDeliveryLng() > 78.0 && salem.getDeliveryLng() < 78.3);
+
+        Shipment trichy = shipments.get("SH-DEMO-54");
+        assertNotNull(trichy);
+        assertTrue(trichy.getDeliveryAddress().contains("Tiruchirappalli"));
+        assertTrue(trichy.getDeliveryLat() > 10.6 && trichy.getDeliveryLat() < 11.0);
+        assertTrue(trichy.getDeliveryLng() > 78.5 && trichy.getDeliveryLng() < 78.9);
     }
 }

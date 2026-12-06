@@ -6,6 +6,10 @@ export const authService = {
     return res.data.data;
   },
 
+  logout: async () => {
+    await api.post("/auth/logout");
+  },
+
   register: async (userData) => {
     const res = await api.post("/auth/register", userData);
     return res.data;
@@ -93,6 +97,26 @@ export const authService = {
 
   disableTwoFactor: async (currentPassword) => {
     const res = await api.post("/auth/2fa/disable", { currentPassword });
+    return res.data.data;
+  },
+
+  verifyAdminInvitation: async (token) => {
+    const res = await api.get("/auth/invitations/verify", { params: { token } });
+    return res.data.data;
+  },
+
+  acceptAdminInvitation: async (payload) => {
+    const res = await api.post("/auth/invitations/accept", payload);
+    return res.data;
+  },
+
+  rejectAdminInvitation: async (token) => {
+    const res = await api.post("/auth/invitations/reject", { token });
+    return res.data;
+  },
+
+  updateOnboardingStatus: async (completed = true) => {
+    const res = await api.put("/auth/onboarding", { completed });
     return res.data.data;
   }
 };

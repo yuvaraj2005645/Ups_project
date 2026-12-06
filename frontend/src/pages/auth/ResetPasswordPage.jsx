@@ -73,10 +73,10 @@ export const ResetPasswordPage = () => {
   if (!token || !email) {
     return (
       <div
-        className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-5 py-12"
+        className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-3.5 sm:px-5 py-6 sm:py-12"
         style={{ fontFamily: "'Inter', sans-serif" }}
       >
-        <div className="w-full max-w-[420px] bg-white rounded-3xl shadow-xl border border-slate-100 p-8 text-center">
+        <div className="w-full max-w-[420px] bg-white rounded-3xl shadow-xl border border-slate-100 p-5 sm:p-8 text-center">
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 font-bold">
             FO
           </div>
@@ -97,12 +97,12 @@ export const ResetPasswordPage = () => {
 
   return (
     <div
-      className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-5 py-12"
+      className="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center px-3.5 sm:px-5 py-6 sm:py-12"
       style={{ fontFamily: "'Inter', sans-serif" }}
     >
       {/* Brand */}
-      <div className="flex items-center gap-3 mb-8">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#1D4ED8] to-[#2563EB] flex items-center justify-center font-black text-white text-base shadow-lg shadow-blue-500/20">
+      <div className="flex items-center gap-3 mb-6 sm:mb-8">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#1D4ED8] to-[#2563EB] flex items-center justify-center font-black text-white text-base shadow-lg shadow-blue-500/20 shrink-0">
           FO
         </div>
         <div>
@@ -117,10 +117,10 @@ export const ResetPasswordPage = () => {
         style={{ boxShadow: "0 20px 60px rgba(15,23,42,0.08), 0 4px 16px rgba(15,23,42,0.04)" }}
       >
         <div className="h-1 w-full rounded-t-3xl bg-gradient-to-r from-[#1D4ED8] to-[#2563EB]" />
-        <div className="px-8 py-8">
+        <div className="px-5 py-6 sm:px-8 sm:py-8">
           <Link
             to="/login"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors mb-5"
+            className="inline-flex items-center gap-1.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors mb-5"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Sign In
@@ -147,8 +147,8 @@ export const ResetPasswordPage = () => {
             <>
               <div className="mb-6">
                 <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">Set New Password</h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  Create a new password for <span className="font-semibold text-slate-700">{email}</span>
+                <p className="text-sm text-slate-500 mt-1 break-words">
+                  Create a new password for <span className="font-semibold text-slate-700 break-all">{email}</span>
                 </p>
               </div>
 

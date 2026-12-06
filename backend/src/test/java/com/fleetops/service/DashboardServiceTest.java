@@ -288,4 +288,24 @@ class DashboardServiceTest {
                 ));
         assertTrue(ex.getMessage().contains("Start date"));
     }
+
+    @Test
+    void driverPerformanceHandlesUnratedDriversWithoutNullPointer() {
+        Driver unrated = Driver.builder()
+                .id("DR-NEW")
+                .name("New Driver")
+                .status(DriverStatus.INACTIVE)
+                .performanceRating(0.0)
+                .totalDeliveries(0)
+                .successfulDeliveries(0)
+                .build();
+        when(driverRepository.findAll()).thenReturn(List.of(unrated, sampleDrivers.get(0)));
+
+        ChartAnalyticsResponse res = dashboardService.getChartAnalytics(
+                "driver-performance", "all", null, null, null, null, null, null, null
+        );
+        assertEquals(2, ((Number) res.getSummary().get("totalDrivers")).intValue());
+        assertEquals(sampleDrivers.get(0).getPerformanceRating(),
+                ((Number) res.getSummary().get("avgPerformanceRating")).doubleValue());
+    }
 }

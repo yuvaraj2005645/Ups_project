@@ -45,6 +45,9 @@ public class DeliveryServiceTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private AuditLogService auditLogService;
+
     @InjectMocks
     private DeliveryService deliveryService;
 
@@ -113,6 +116,44 @@ public class DeliveryServiceTest {
         when(shipmentRepository.findById("SH-1001")).thenReturn(Optional.of(shipment));
 
         ProofOfDeliveryRequest req = ProofOfDeliveryRequest.builder().receiverName("John").build();
+
+        assertThrows(BusinessRuleException.class, () -> deliveryService.submitProof("DL-001", req));
+        verify(deliveryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("UpdateStatus to DELIVERED transitions shipment BEFORE setting delivery DELIVERED so vehicle/driver release is not skipped")
+    void updateStatusDeliveredUpdatesShipmentFirstAndSyncsDriverMetrics() {
+        Driver driver = Driver.builder().id("DR-001").totalDeliveries(5).successfulDeliveries(4).build();
+        when(deliveryRepository.findById("DL-001")).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(driverRepository.findById("DR-001")).thenReturn(Optional.of(driver));
+        when(shipmentService.updateStatus(eq("SH-1001"), eq(ShipmentStatus.DELIVERED), any(), any()))
+                .thenAnswer(inv -> {
+                    assertEquals(DeliveryStatus.OUT_FOR_DELIVERY, delivery.getStatus(),
+                            "Delivery must still be OUT_FOR_DELIVERY during ShipmentService release check");
+                    return shipment;
+                });
+
+        Delivery saved = deliveryService.updateStatus("DL-001", DeliveryStatus.DELIVERED, "Handed over", null);
+
+        assertEquals(DeliveryStatus.DELIVERED, saved.getStatus());
+        assertNotNull(saved.getDeliveryDate());
+        assertEquals(6, driver.getTotalDeliveries());
+        assertEquals(5, driver.getSuccessfulDeliveries());
+    }
+
+    @Test
+    @DisplayName("SubmitProof rejects SVG XSS data URIs")
+    void submitProofRejectsSvgDataUri() {
+        when(deliveryRepository.findById("DL-001")).thenReturn(Optional.of(delivery));
+        when(shipmentRepository.findById("SH-1001")).thenReturn(Optional.of(shipment));
+
+        ProofOfDeliveryRequest req = ProofOfDeliveryRequest.builder()
+                .receiverName("John")
+                .proofPhotoBase64("data:image/svg+xml;base64,PHN2Zy8+")
+                .signatureBase64("data:image/png;base64,sig")
+                .build();
 
         assertThrows(BusinessRuleException.class, () -> deliveryService.submitProof("DL-001", req));
         verify(deliveryRepository, never()).save(any());

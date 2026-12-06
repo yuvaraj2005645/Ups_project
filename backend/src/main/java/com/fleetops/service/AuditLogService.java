@@ -12,6 +12,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.criteria.Predicate;
@@ -53,6 +54,11 @@ public class AuditLogService {
         } catch (Exception e) {
             log.error("[AuditLogService] Failed to record audit log: {}", e.getMessage());
         }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordIndependent(String userId, String userName, String userRole, String action, String entityType, String entityId, String details) {
+        record(userId, userName, userRole, action, entityType, entityId, details);
     }
 
     @Transactional

@@ -23,7 +23,7 @@ public class ReportService {
     public ShipmentReportResponse getShipmentReport(LocalDate from, LocalDate to) {
         List<Shipment> list = shipmentRepository.findAll().stream()
                 .filter(s -> {
-                    if (s.getCreatedAt() == null) return true;
+                    if (s.getCreatedAt() == null) return from == null && to == null;
                     LocalDate createdDate = s.getCreatedAt().toLocalDate();
                     if (from != null && createdDate.isBefore(from)) return false;
                     return to == null || !createdDate.isAfter(to);
@@ -39,10 +39,10 @@ public class ReportService {
         double totalVolume = list.stream().mapToDouble(Shipment::getVolumeM3).sum();
 
         Map<String, Long> statusBreakdown = list.stream()
-                .collect(Collectors.groupingBy(s -> s.getStatus().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(s -> s.getStatus() != null ? s.getStatus().name() : "UNKNOWN", Collectors.counting()));
 
         Map<String, Long> priorityBreakdown = list.stream()
-                .collect(Collectors.groupingBy(s -> s.getPriority().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(s -> s.getPriority() != null ? s.getPriority().name() : "STANDARD", Collectors.counting()));
 
         return ShipmentReportResponse.builder()
                 .totalShipments(total)
@@ -95,7 +95,7 @@ public class ReportService {
                 .filter(Route::isOptimized)
                 .mapToDouble(r -> (r.getOriginalDistanceKm() > 0 ? ((r.getOriginalDistanceKm() - r.getTotalDistanceKm()) / r.getOriginalDistanceKm() * 100.0) : 0))
                 .average()
-                .orElse(12.5);
+                .orElse(0.0);
 
         return RouteReportResponse.builder()
                 .totalRoutes(total)
@@ -134,7 +134,7 @@ public class ReportService {
     public DeliveryReportResponse getDeliveryReport(LocalDate from, LocalDate to) {
         List<Delivery> list = deliveryRepository.findAll().stream()
                 .filter(d -> {
-                    if (d.getCreatedAt() == null) return true;
+                    if (d.getCreatedAt() == null) return from == null && to == null;
                     LocalDate date = d.getCreatedAt().toLocalDate();
                     if (from != null && date.isBefore(from)) return false;
                     return to == null || !date.isAfter(to);
@@ -148,7 +148,7 @@ public class ReportService {
 
         double rate = total > 0 ? ((double) successful / total * 100.0) : 0;
         Map<String, Long> statusBreakdown = list.stream()
-                .collect(Collectors.groupingBy(d -> d.getStatus().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(d -> d.getStatus() != null ? d.getStatus().name() : "UNKNOWN", Collectors.counting()));
 
         return DeliveryReportResponse.builder()
                 .totalDeliveries(total)

@@ -49,14 +49,17 @@ export const formatVolume = (m3) => {
 };
 
 export const formatDistance = (km) => {
-  if (km == null) return "—";
-  return `${km.toFixed(1)} km`;
+  if (km == null || km === "") return "—";
+  const num = Number(km);
+  if (Number.isNaN(num)) return "—";
+  return `${num.toFixed(1)} km`;
 };
 
 export const formatDuration = (minutes) => {
-  if (!minutes) return "—";
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
+  if (minutes == null || Number.isNaN(Number(minutes))) return "—";
+  const mins = Math.max(0, Math.round(Number(minutes)));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
   if (h === 0) return `${m}m`;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 };
@@ -85,6 +88,8 @@ export const getStatusColor = (status) => {
     FAILED_DELIVERY: "bg-red-50 text-red-700",
     RETURNED: "bg-purple-50 text-purple-700",
     COMPLETED: "bg-emerald-50 text-emerald-700",
+    ARRIVED: "bg-amber-50 text-amber-700",
+    SKIPPED: "bg-slate-100 text-slate-500",
     ACTIVE: "bg-blue-50 text-blue-700",
     PLANNED: "bg-slate-100 text-slate-600",
     AVAILABLE: "bg-emerald-50 text-emerald-700",

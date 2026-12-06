@@ -22,24 +22,39 @@ public class DashboardEventService {
 
     private static final long EMITTER_TIMEOUT_MS = 180_000L;
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+    private final List<SseEmitter> driverEmitters = new CopyOnWriteArrayList<>();
 
     public SseEmitter subscribe() {
-        SseEmitter emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
-        emitters.add(emitter);
+        return registerEmitter(emitters);
+    }
 
-        emitter.onCompletion(() -> emitters.remove(emitter));
+    /**
+     * Subscribes a driver client to sanitized refresh signals (without cross-driver entity IDs).
+     */
+    public SseEmitter subscribeDriverStream() {
+        return registerEmitter(driverEmitters);
+    }
+
+    private SseEmitter registerEmitter(List<SseEmitter> pool) {
+        SseEmitter emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
+        pool.add(emitter);
+
+        emitter.onCompletion(() -> pool.remove(emitter));
         emitter.onTimeout(() -> {
-            emitters.remove(emitter);
+            pool.remove(emitter);
             emitter.complete();
         });
-        emitter.onError(ex -> emitters.remove(emitter));
+        emitter.onError(ex -> pool.remove(emitter));
 
         try {
-            emitter.send(SseEmitter.event()
-                    .name("connected")
-                    .data(Map.of("status", "connected", "timestamp", LocalDateTime.now().toString())));
+            synchronized (emitter) {
+                emitter.send(SseEmitter.event()
+                        .name("connected")
+                        .data(Map.of("status", "connected", "timestamp", LocalDateTime.now().toString())));
+            }
         } catch (IOException e) {
-            emitters.remove(emitter);
+            pool.remove(emitter);
+            emitter.completeWithError(e);
         }
         return emitter;
     }
@@ -58,19 +73,37 @@ public class DashboardEventService {
     }
 
     public void publish(String eventType, String entityId) {
-        if (emitters.isEmpty()) {
-            return;
+        String ts = LocalDateTime.now().toString();
+        if (!emitters.isEmpty()) {
+            Map<String, Object> payload = Map.of(
+                    "type", eventType,
+                    "entityId", entityId != null ? entityId : "",
+                    "timestamp", ts
+            );
+            broadcastToPool(emitters, payload);
         }
-        Map<String, Object> payload = Map.of(
-                "type", eventType,
-                "entityId", entityId != null ? entityId : "",
-                "timestamp", LocalDateTime.now().toString()
-        );
-        for (SseEmitter emitter : emitters) {
+        if (!driverEmitters.isEmpty()) {
+            Map<String, Object> driverPayload = Map.of(
+                    "type", eventType != null ? eventType : "SYNC_REFRESH",
+                    "timestamp", ts
+            );
+            broadcastToPool(driverEmitters, driverPayload);
+        }
+    }
+
+    private void broadcastToPool(List<SseEmitter> pool, Map<String, Object> payload) {
+        for (SseEmitter emitter : pool) {
             try {
-                emitter.send(SseEmitter.event().name("ops-update").data(payload));
+                synchronized (emitter) {
+                    emitter.send(SseEmitter.event().name("ops-update").data(payload));
+                }
             } catch (Exception ex) {
-                emitters.remove(emitter);
+                pool.remove(emitter);
+                try {
+                    emitter.completeWithError(ex);
+                } catch (Exception ignored) {
+                    // Already completed
+                }
             }
         }
     }

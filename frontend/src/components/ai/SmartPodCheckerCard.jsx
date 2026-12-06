@@ -15,17 +15,17 @@ export const SmartPodCheckerCard = ({ checkResult }) => {
           : "bg-amber-50/70 border-amber-300"
       }`}
     >
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           {isComplete ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-amber-600" />
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
           )}
-          <span className="text-xs font-bold text-slate-900">Smart POD Completeness Check</span>
+          <span className="text-xs font-bold text-slate-900 break-words">Smart POD Completeness Check</span>
         </div>
         <span
-          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+          className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
             isComplete ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"
           }`}
         >

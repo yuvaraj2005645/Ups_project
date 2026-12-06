@@ -33,7 +33,7 @@ export const emitOpsSync = (type, entityId = "") => {
   }
 };
 
-export const subscribeOpsSync = (onEvent, onStreamStateChange) => {
+export const subscribeOpsSync = (onEvent, onStreamStateChange, streamPath = "/dashboard/stream") => {
   let closed = false;
   let retryTimeoutId = null;
   let controller = null;
@@ -71,7 +71,7 @@ export const subscribeOpsSync = (onEvent, onStreamStateChange) => {
 
     controller = new AbortController();
     try {
-      const response = await fetch(`${API_BASE}/dashboard/stream`, {
+      const response = await fetch(`${API_BASE}${streamPath}`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,

@@ -114,15 +114,15 @@ public class OperationsAssistantService {
         }
 
         Role actualRole = user.getRole();
-        if (requiredMinimumScope == Role.ADMIN && actualRole != Role.ADMIN) {
+        if (requiredMinimumScope == Role.ADMIN && !actualRole.isAdminLevel()) {
             throw new AccessDeniedException("Access denied: Administrator role is required for this endpoint.");
         }
-        if (requiredMinimumScope == Role.DISPATCHER && actualRole != Role.DISPATCHER && actualRole != Role.ADMIN) {
+        if (requiredMinimumScope == Role.DISPATCHER && actualRole != Role.DISPATCHER && !actualRole.isAdminLevel()) {
             throw new AccessDeniedException("Access denied: Dispatcher or Administrator role is required for this endpoint.");
         }
 
         return switch (actualRole) {
-            case ADMIN -> answerAsAdmin(request);
+            case SUPER_ADMIN, ADMIN -> answerAsAdmin(request);
             case DISPATCHER -> answerAsDispatcher(request);
             case DRIVER -> answerAsDriver(request, user);
         };
@@ -134,7 +134,7 @@ public class OperationsAssistantService {
             String userEmail
     ) {
         return switch (role) {
-            case ADMIN -> answerAsAdmin(request);
+            case SUPER_ADMIN, ADMIN -> answerAsAdmin(request);
             case DISPATCHER -> answerAsDispatcher(request);
             case DRIVER -> {
                 User user = userEmail != null ? userRepository.findByEmailIgnoreCase(userEmail).orElse(null) : null;
@@ -699,6 +699,8 @@ public class OperationsAssistantService {
     ) {
         List<Driver> available = drivers.stream()
                 .filter(d -> d.getStatus() == DriverStatus.AVAILABLE)
+                .filter(d -> d.getVerificationStatus() == null
+                        || d.getVerificationStatus() == DriverVerificationStatus.VERIFIED)
                 .collect(Collectors.toList());
 
         List<Map<String, Object>> records = available.stream().map(d -> {

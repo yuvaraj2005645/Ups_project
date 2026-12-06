@@ -14,10 +14,10 @@ export const ConflictDetectorBanner = ({ conflictResponse }) => {
           : "bg-amber-50/90 border-amber-300 text-amber-950"
       }`}
     >
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-red-200/60">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className={`w-4 h-4 ${isBlocking ? "text-red-600" : "text-amber-600"}`} />
-          <span className="text-xs font-bold">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-red-200/60 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <AlertTriangle className={`w-4 h-4 shrink-0 ${isBlocking ? "text-red-600" : "text-amber-600"}`} />
+          <span className="text-xs font-bold break-words">
             {isBlocking ? "Assignment Blocked by Hard Constraints" : "Assignment Scheduling Warnings"}
           </span>
         </div>
@@ -30,9 +30,9 @@ export const ConflictDetectorBanner = ({ conflictResponse }) => {
       <div className="mt-2.5 space-y-2">
         {conflictResponse.conflicts?.map((c, idx) => (
           <div key={idx} className="p-2.5 bg-white/80 rounded-xl text-xs space-y-1 border border-red-100">
-            <div className="font-bold text-red-800 flex items-center justify-between">
+            <div className="font-bold text-red-800 flex flex-wrap items-center justify-between gap-2">
               <span>{c.type.replace(/_/g, " ")}</span>
-              <span className="text-[10px] uppercase font-bold text-red-600">{c.severity}</span>
+              <span className="text-[10px] uppercase font-bold text-red-600 shrink-0">{c.severity}</span>
             </div>
             <p className="text-slate-700">{c.message}</p>
             {c.suggestedAlternative && (

@@ -149,8 +149,28 @@ public class DashboardService {
                     LocalDate dt = resolveDeliveryEffectiveDate(d);
                     return dt != null && dt.equals(today);
                 }).count();
-        long delayedDeliveriesCount = allShipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELAYED).count()
-                + allDeliveries.stream().filter(d -> d.getStatus() == DeliveryStatus.FAILED || d.getStatus() == DeliveryStatus.RETURNED).count();
+        Set<String> delayedOrFailedShipmentIds = new HashSet<>();
+        allShipments.stream()
+                .filter(s -> s.getStatus() == ShipmentStatus.DELAYED)
+                .map(Shipment::getId)
+                .forEach(delayedOrFailedShipmentIds::add);
+        allDeliveries.stream()
+                .filter(d -> d.getStatus() == DeliveryStatus.FAILED || d.getStatus() == DeliveryStatus.RETURNED)
+                .map(d -> d.getShipmentId() != null ? d.getShipmentId() : d.getId())
+                .forEach(delayedOrFailedShipmentIds::add);
+        long delayedDeliveriesCount = delayedOrFailedShipmentIds.size();
+
+        Set<String> driversOnOpenRoutes = routeList.stream()
+                .filter(r -> r.getStatus() == RouteStatus.ACTIVE || r.getStatus() == RouteStatus.PLANNED)
+                .map(Route::getDriverId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        long verifiedAvailableDrivers = driverList.stream()
+                .filter(d -> d.getStatus() == DriverStatus.AVAILABLE)
+                .filter(d -> d.getVerificationStatus() == DriverVerificationStatus.VERIFIED)
+                .filter(d -> d.getLicenseExpiry() == null || d.getLicenseExpiry().isAfter(today))
+                .filter(d -> !driversOnOpenRoutes.contains(d.getId()))
+                .count();
 
         List<Map<String, Object>> recentActivity = buildRecentActivity(allShipments, allDeliveries, routeList);
         List<Map<String, Object>> pendingActions = buildPendingActions(allShipments, vehicleList, routeList, allDeliveries);
@@ -168,7 +188,7 @@ public class DashboardService {
                 .availableVehicles(trueAvailableVehicles)
                 .vehiclesUnderMaintenance(vehicleList.stream().filter(v -> v.getStatus() == VehicleStatus.UNDER_MAINTENANCE).count())
                 .totalDrivers(driverList.size())
-                .availableDrivers(driverList.stream().filter(d -> d.getStatus() == DriverStatus.AVAILABLE).count())
+                .availableDrivers(verifiedAvailableDrivers)
                 .activeRoutes(routeList.stream().filter(r -> r.getStatus() == RouteStatus.ACTIVE).count())
                 .completedRoutes(routeList.stream().filter(r -> r.getStatus() == RouteStatus.COMPLETED).count())
                 .plannedRoutes(routeList.stream().filter(r -> r.getStatus() == RouteStatus.PLANNED).count())
@@ -610,9 +630,13 @@ public class DashboardService {
         long totalCompleted = rows.stream().mapToLong(r -> ((Number) r.get("successful")).longValue()).sum();
         long totalLogged = rows.stream().mapToLong(r -> ((Number) r.get("deliveries")).longValue()).sum();
         long totalFailed = rows.stream().mapToLong(r -> ((Number) r.get("failed")).longValue()).sum();
-        double avgRating = rows.isEmpty() ? 0.0 : round1(rows.stream()
-                .mapToDouble(r -> ((Number) r.get("rating")).doubleValue())
-                .average().orElse(0.0));
+        double avgRating = round1(rows.stream()
+                .map(r -> r.get("rating"))
+                .filter(Number.class::isInstance)
+                .mapToDouble(n -> ((Number) n).doubleValue())
+                .filter(v -> v > 0)
+                .average()
+                .orElse(0.0));
         double avgSuccessRate = totalLogged > 0 ? round1((totalCompleted * 100.0) / totalLogged) : 0.0;
 
         Optional<Map<String, Object>> topDriver = rows.stream()
@@ -624,7 +648,7 @@ public class DashboardService {
         long attentionCount = rows.stream()
                 .filter(r -> ((Number) r.get("failed")).intValue() > 0
                         || (((Number) r.get("deliveries")).intValue() > 0 && ((Number) r.get("successRate")).doubleValue() < 80.0)
-                        || ((Number) r.get("rating")).doubleValue() > 0 && ((Number) r.get("rating")).doubleValue() < 3.5)
+                        || (r.get("rating") instanceof Number ratingNum && ratingNum.doubleValue() > 0 && ratingNum.doubleValue() < 3.5))
                 .count();
 
         Map<String, Object> summary = new LinkedHashMap<>();
@@ -1219,7 +1243,7 @@ public class DashboardService {
     }
 
     private boolean isWithinWindow(LocalDate date, DateWindow window) {
-        if (date == null) return true;
+        if (date == null) return window.startDate() == null && window.endDate() == null;
         if (window.startDate() != null && date.isBefore(window.startDate())) return false;
         return window.endDate() == null || !date.isAfter(window.endDate());
     }

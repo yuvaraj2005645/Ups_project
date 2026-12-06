@@ -30,7 +30,7 @@ import java.util.UUID;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(noRollbackFor = BusinessRuleException.class)
 public class AuthService {
 
     private static final DateTimeFormatter ADMIN_NOTIF_DATE_FMT =
@@ -139,7 +139,7 @@ public class AuthService {
     }
 
     public UserDTO register(RegisterRequest request) {
-        if (request.getRole() == null || request.getRole() == Role.ADMIN) {
+        if (request.getRole() == null || request.getRole().isAdminLevel()) {
             throw new BusinessRuleException("Admin registration is not permitted.");
         }
 
@@ -205,10 +205,15 @@ public class AuthService {
             }
         }
 
-        // Notify active Administrators in-app (never Dispatchers/Drivers) and trigger post-commit emails
-        List<User> admins = userRepository.findByRole(Role.ADMIN).stream()
+        // Notify active Administrators (ADMIN and SUPER_ADMIN) in-app and trigger post-commit emails
+        java.util.LinkedHashMap<String, User> adminMap = new java.util.LinkedHashMap<>();
+        userRepository.findByRole(Role.SUPER_ADMIN).stream()
                 .filter(User::isActive)
-                .toList();
+                .forEach(a -> adminMap.put(a.getId(), a));
+        userRepository.findByRole(Role.ADMIN).stream()
+                .filter(User::isActive)
+                .forEach(a -> adminMap.put(a.getId(), a));
+        List<User> admins = new java.util.ArrayList<>(adminMap.values());
 
         if (notificationService != null) {
             String roleSentence = savedUser.getRole() == Role.DISPATCHER
@@ -406,11 +411,12 @@ public class AuthService {
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setResetPasswordToken(null);
         user.setResetPasswordExpiresAt(null);
-        user.setOtpCode(null);
-        user.setOtpExpiresAt(null);
-        user.setOtpVerified(false);
         user.revokeTokens();
         userRepository.save(user);
+
+        if (accountSecurityService != null) {
+            accountSecurityService.revokeAllUserSessions(user.getId());
+        }
 
         // Invalidate verification record so token can never be reused
         verification.setUsed(true);
@@ -518,9 +524,13 @@ public class AuthService {
         return userService.toDTO(saved);
     }
 
-    private void validateStrongPassword(String password) {
+    public UserDTO updateOnboardingStatus(String email, boolean completed) {
+        return userService.updateOnboardingStatus(email, completed);
+    }
+
+    public static void validateStrongPassword(String password) {
         if (password == null || password.length() < 8) {
-            throw new BusinessRuleException("New password must be at least 8 characters long.");
+            throw new BusinessRuleException("Password must be at least 8 characters long.");
         }
         if (!password.matches(".*[A-Z].*")
                 || !password.matches(".*[a-z].*")

@@ -40,10 +40,10 @@ export const ReportSummaryCard = ({ dateRange = "today", syncNonce = 0 }) => {
 
   if (error || !data) {
     return (
-      <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs text-rose-700">
+      <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs text-rose-700 min-w-0">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-          <span>{error || "Executive report summary unavailable for this window."}</span>
+          <span className="break-words">{error || "Executive report summary unavailable for this window."}</span>
         </div>
         <AiBadge label="Executive Synthesis" />
       </div>
@@ -51,13 +51,13 @@ export const ReportSummaryCard = ({ dateRange = "today", syncNonce = 0 }) => {
   }
 
   return (
-    <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 text-white rounded-2xl p-5 shadow-sm border border-slate-800 space-y-3.5">
+    <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-800 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 bg-blue-600/30 rounded-xl text-blue-300 border border-blue-500/20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2 bg-blue-600/30 rounded-xl text-blue-300 border border-blue-500/20 shrink-0">
             <FileText className="w-4 h-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-white">AI Executive Report Summary</h3>
             <span className="text-[11px] text-slate-400">Window: {data.dateRange?.toUpperCase() || "ALL"}</span>
           </div>

@@ -66,6 +66,24 @@ public class Route {
 
     @Column(name = "scheduled_date")
     private LocalDate scheduledDate;
+    @Column(name = "departure_time")
+    private String departureTime;
+    @Column(name = "return_warehouse_id")
+    private String returnWarehouseId;
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private ShipmentPriority priority = ShipmentPriority.STANDARD;
+    private String description;
+    @Column(name = "driving_duration_min")
+    private int drivingDurationMin;
+    @Column(name = "service_duration_min")
+    private int serviceDurationMin;
+    @Column(name = "estimated_completion_time")
+    private String estimatedCompletionTime;
+    @Column(name = "distance_source")
+    private String distanceSource;
+    @Column(name = "calculation_metadata")
+    private String calculationMetadata;
     @Column(name = "started_at")
     private LocalDateTime startedAt;
     @Column(name = "completed_at")

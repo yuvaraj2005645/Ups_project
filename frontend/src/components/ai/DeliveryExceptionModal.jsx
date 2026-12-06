@@ -53,34 +53,36 @@ export const DeliveryExceptionModal = ({ isOpen, onClose, shipmentId, onExceptio
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-amber-500 rounded-xl text-slate-950 font-bold">
+        <div className="p-4 sm:p-6 bg-slate-900 text-white flex items-start justify-between gap-3 border-b border-slate-800 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="p-2.5 bg-amber-500 rounded-xl text-slate-950 font-bold shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-bold text-white">Delivery Exception Assistant</h3>
                 <AiBadge label="Safety Advisor" />
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-300 mt-0.5 break-words">
                 Shipment {shipmentId} · Instant dispatch notification & safety guidance
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={handleClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4 overflow-y-auto max-h-[75vh]">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
           {!response ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -121,18 +123,18 @@ export const DeliveryExceptionModal = ({ isOpen, onClose, shipmentId, onExceptio
                 </span>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5"
+                  className="px-5 py-2.5 min-h-[42px] bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
                 >
                   {submitting ? (
                     <>
@@ -154,8 +156,8 @@ export const DeliveryExceptionModal = ({ isOpen, onClose, shipmentId, onExceptio
                 <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                 <div>
                   <h4 className="text-xs font-bold text-emerald-900">Dispatcher Successfully Notified</h4>
-                  <p className="text-[11px] text-emerald-700">
-                    Incident logged under broadcast ID: <span className="font-mono">{response.notificationId}</span>
+                  <p className="text-[11px] text-emerald-700 break-words">
+                    Incident logged under broadcast ID: <span className="font-mono break-all">{response.notificationId}</span>
                   </p>
                 </div>
               </div>

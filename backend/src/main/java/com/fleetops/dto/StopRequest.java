@@ -21,6 +21,7 @@ public class StopRequest {
     private String estimatedArrival;
     private StopStatus status;
     private String notes;
+    private Boolean pinned;
 
     public int effectiveSequence(int fallbackIndex) {
         if (sequence > 0) return sequence;

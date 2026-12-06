@@ -36,6 +36,9 @@ public class ShipmentService {
     private final DriverService driverService;
     private final AuditLogService auditLogService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardEventService dashboardEventService;
+
     private static final Map<ShipmentStatus, Set<ShipmentStatus>> ALLOWED_TRANSITIONS = new EnumMap<>(ShipmentStatus.class);
 
     static {
@@ -141,6 +144,23 @@ public class ShipmentService {
     public Shipment update(String id, UpdateShipmentRequest request) {
         Shipment shipment = getById(id);
 
+        double oldWeight = shipment.getWeightKg();
+        double oldVolume = shipment.getVolumeM3();
+        double nextWeight = request.getWeightKg() > 0 ? request.getWeightKg() : oldWeight;
+        double nextVolume = request.getVolumeM3() > 0 ? request.getVolumeM3() : oldVolume;
+
+        if (shipment.getVehicleId() != null && !shipment.getVehicleId().isBlank()
+                && shipment.getStatus() != ShipmentStatus.DELIVERED
+                && shipment.getStatus() != ShipmentStatus.CANCELLED
+                && shipment.getStatus() != ShipmentStatus.RETURNED
+                && (Double.compare(nextWeight, oldWeight) != 0 || Double.compare(nextVolume, oldVolume) != 0)) {
+            vehicleService.adjustAllocatedLoad(
+                    shipment.getVehicleId(),
+                    nextWeight - oldWeight,
+                    nextVolume - oldVolume
+            );
+        }
+
         if (request.getCustomerId() != null) shipment.setCustomerId(request.getCustomerId());
         if (request.getCustomerName() != null) shipment.setCustomerName(request.getCustomerName());
         if (request.getPickupAddress() != null) shipment.setPickupAddress(request.getPickupAddress());
@@ -177,12 +197,54 @@ public class ShipmentService {
             throw new BusinessRuleException("Invalid status transition from " + currentStatus + " to " + newStatus);
         }
 
+        String previousVehicleId = shipment.getVehicleId();
+        String previousDriverId = shipment.getDriverId();
+        String previousRouteId = shipment.getRouteId();
+
         shipment.setStatus(newStatus);
         shipment.setUpdatedAt(LocalDateTime.now());
+        if (newStatus == ShipmentStatus.CANCELLED || newStatus == ShipmentStatus.PENDING || newStatus == ShipmentStatus.RETURNED) {
+            shipment.setDriverId(null);
+            shipment.setVehicleId(null);
+            shipment.setRouteId(null);
+        }
         repository.save(shipment);
 
-        syncDeliveryStatus(shipment, newStatus, remarks);
+        Delivery linkedDelivery = deliveryRepository.findByShipmentId(shipment.getId()).orElse(null);
+        boolean alreadyReleasedByProof = linkedDelivery != null
+                && linkedDelivery.getStatus() == DeliveryStatus.DELIVERED
+                && newStatus == ShipmentStatus.DELIVERED;
+
+        syncDeliveryStatus(shipment, newStatus, remarks, linkedDelivery);
         recordHistory(shipment.getId(), currentStatus, newStatus, remarks, updatedBy);
+
+        // Release vehicle & driver capacity cleanly when cancelled, returned, returned to queue, or directly completed outside POD
+        if ((newStatus == ShipmentStatus.CANCELLED || newStatus == ShipmentStatus.PENDING || newStatus == ShipmentStatus.RETURNED)
+                || (newStatus == ShipmentStatus.DELIVERED && !alreadyReleasedByProof)) {
+            if (previousVehicleId != null && !previousVehicleId.isBlank()) {
+                vehicleService.releaseShipment(previousVehicleId, shipment.getWeightKg(), shipment.getVolumeM3());
+            }
+            if (previousDriverId != null && !previousDriverId.isBlank()) {
+                driverService.release(previousDriverId, shipment.getId());
+            }
+            if (newStatus != ShipmentStatus.DELIVERED && previousRouteId != null && !previousRouteId.isBlank()) {
+                routeRepository.findById(previousRouteId).ifPresent(route -> {
+                    boolean changed = false;
+                    if (route.getShipmentIds() != null && route.getShipmentIds().removeIf(sid -> shipment.getId().equalsIgnoreCase(sid))) {
+                        changed = true;
+                    }
+                    if (route.getStops() != null) {
+                        route.getStops().stream()
+                                .filter(st -> shipment.getId().equalsIgnoreCase(st.getShipmentId()))
+                                .forEach(st -> st.setShipmentId(null));
+                    }
+                    if (changed) {
+                        route.setUpdatedAt(LocalDateTime.now());
+                        routeRepository.save(route);
+                    }
+                });
+            }
+        }
 
         if (newStatus == ShipmentStatus.DELAYED) {
             notificationService.addNotification(
@@ -222,13 +284,33 @@ public class ShipmentService {
             auditLogService.recordCurrent("SHIPMENT_STATUS_UPDATED", "SHIPMENT", shipment.getId(),
                     "Status changed from " + currentStatus + " to " + newStatus + (remarks != null && !remarks.isBlank() ? " (" + remarks + ")" : ""));
         }
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("SHIPMENT_UPDATED", shipment.getId());
+        }
 
         return shipment;
     }
 
-    private void syncDeliveryStatus(Shipment shipment, ShipmentStatus status, String remarks) {
-        Delivery delivery = deliveryRepository.findByShipmentId(shipment.getId()).orElse(null);
+    private void syncDeliveryStatus(Shipment shipment, ShipmentStatus status, String remarks, Delivery existingDelivery) {
+        Delivery delivery = existingDelivery != null
+                ? existingDelivery
+                : deliveryRepository.findByShipmentId(shipment.getId()).orElse(null);
         if (delivery == null) {
+            return;
+        }
+        if (status == ShipmentStatus.CANCELLED || status == ShipmentStatus.PENDING) {
+            if (delivery.getStatus() != DeliveryStatus.DELIVERED
+                    && delivery.getStatus() != DeliveryStatus.FAILED
+                    && delivery.getStatus() != DeliveryStatus.RETURNED) {
+                delivery.setDriverId(null);
+                delivery.setVehicleId(null);
+                delivery.setRouteId(null);
+                delivery.setStatus(status == ShipmentStatus.CANCELLED ? DeliveryStatus.RETURNED : DeliveryStatus.SCHEDULED);
+                if (remarks != null && !remarks.isBlank()) {
+                    delivery.setRemarks(remarks);
+                }
+                deliveryRepository.save(delivery);
+            }
             return;
         }
 
@@ -251,7 +333,7 @@ public class ShipmentService {
         if (deliveryStatus == DeliveryStatus.FAILED) {
             delivery.setFailureReason(remarks != null && !remarks.isBlank() ? remarks : "Delivery failed");
         }
-        if (deliveryStatus == DeliveryStatus.DELIVERED) {
+        if (deliveryStatus == DeliveryStatus.DELIVERED && delivery.getDeliveryDate() == null) {
             delivery.setDeliveryDate(LocalDateTime.now());
         }
         deliveryRepository.save(delivery);
@@ -259,8 +341,24 @@ public class ShipmentService {
 
     public Shipment assign(String shipmentId, String driverId, String vehicleId, String routeId) {
         Shipment shipment = getById(shipmentId);
+        if (shipment.getStatus() == ShipmentStatus.DELIVERED
+                || shipment.getStatus() == ShipmentStatus.CANCELLED
+                || shipment.getStatus() == ShipmentStatus.RETURNED) {
+            throw new BusinessRuleException("Cannot assign resources to shipment in terminal status: " + shipment.getStatus());
+        }
         Driver driver = driverService.getById(driverId);
         Vehicle vehicle = vehicleService.getById(vehicleId);
+
+        if (driver.getVerificationStatus() != null
+                && driver.getVerificationStatus() != DriverVerificationStatus.VERIFIED) {
+            throw new BusinessRuleException("Driver " + driver.getName() + " is not verified for assignments (" + driver.getVerificationStatus() + ").");
+        }
+        if (driver.getLicenseExpiry() != null && !driver.getLicenseExpiry().isAfter(java.time.LocalDate.now())) {
+            throw new BusinessRuleException("Driver " + driver.getName() + " has an expired license (" + driver.getLicenseExpiry() + ").");
+        }
+        if (driver.getStatus() == DriverStatus.ON_LEAVE || driver.getStatus() == DriverStatus.INACTIVE) {
+            throw new BusinessRuleException("Driver " + driver.getName() + " is currently " + driver.getStatus() + " and cannot be assigned.");
+        }
 
         // If reassigning from an old driver or vehicle, release previous allocations cleanly
         String oldDriverId = shipment.getDriverId();
@@ -268,6 +366,8 @@ public class ShipmentService {
 
         if (oldVehicleId != null && !oldVehicleId.equalsIgnoreCase(vehicle.getId())) {
             vehicleService.releaseShipment(oldVehicleId, shipment.getWeightKg(), shipment.getVolumeM3());
+            // Clear stale vehicleId before confirmAllocation so capacity is never released twice
+            shipment.setVehicleId(null);
         }
         if (oldDriverId != null && !oldDriverId.equalsIgnoreCase(driver.getId())) {
             driverService.release(oldDriverId, shipment.getId());
@@ -276,6 +376,9 @@ public class ShipmentService {
         // Check vehicle capacity only if not already allocated to this exact vehicle
         boolean alreadyOnVehicle = oldVehicleId != null && oldVehicleId.equalsIgnoreCase(vehicle.getId());
         if (!alreadyOnVehicle) {
+            if (vehicle.getStatus() == VehicleStatus.UNDER_MAINTENANCE || vehicle.getStatus() == VehicleStatus.INACTIVE) {
+                throw new BusinessRuleException("Cannot assign to vehicle with status: " + vehicle.getStatus());
+            }
             if ((vehicle.getCurrentWeightKg() + shipment.getWeightKg()) > vehicle.getMaxWeightKg()) {
                 throw new BusinessRuleException("Cannot assign: Vehicle weight capacity exceeded (" +
                         (vehicle.getCurrentWeightKg() + shipment.getWeightKg()) + "kg > " + vehicle.getMaxWeightKg() + "kg)");
@@ -290,9 +393,34 @@ public class ShipmentService {
         if (routeId != null && !routeId.isBlank()) {
             Route route = routeRepository.findById(routeId)
                     .orElseThrow(() -> new ResourceNotFoundException("Route not found with ID: " + routeId));
+            if (route.getStatus() == RouteStatus.CANCELLED || route.getStatus() == RouteStatus.COMPLETED) {
+                throw new BusinessRuleException("Cannot assign shipment to a " + route.getStatus() + " route.");
+            }
             shipment.setRouteId(route.getId());
+            boolean routeChanged = false;
+            if (route.getShipmentIds() == null) {
+                route.setShipmentIds(new ArrayList<>());
+            }
             if (!route.getShipmentIds().contains(shipment.getId())) {
                 route.getShipmentIds().add(shipment.getId());
+                routeChanged = true;
+            }
+            boolean hasStopForShipment = route.getStops() != null && route.getStops().stream()
+                    .anyMatch(st -> shipment.getId().equalsIgnoreCase(st.getShipmentId()));
+            if (!hasStopForShipment && shipment.getDeliveryAddress() != null && !shipment.getDeliveryAddress().isBlank()) {
+                int nextSeq = route.getStops().stream().mapToInt(RouteStop::getSequence).max().orElse(0) + 1;
+                route.getStops().add(RouteStop.builder()
+                        .sequence(nextSeq)
+                        .address(shipment.getDeliveryAddress())
+                        .lat(shipment.getDeliveryLat())
+                        .lng(shipment.getDeliveryLng())
+                        .shipmentId(shipment.getId())
+                        .status(StopStatus.PENDING)
+                        .notes(shipment.getNotes())
+                        .build());
+                routeChanged = true;
+            }
+            if (routeChanged) {
                 route.setUpdatedAt(LocalDateTime.now());
                 routeRepository.save(route);
             }
@@ -301,13 +429,17 @@ public class ShipmentService {
         // Update driver
         driverService.assign(driver.getId(), shipment.getId());
 
-        // Update vehicle capacity if moving onto a new vehicle
+        // Update vehicle capacity if moving onto a new vehicle (confirmAllocation persists shipment.vehicleId)
         if (!alreadyOnVehicle) {
             vehicleService.confirmAllocation(vehicle.getId(), shipment.getId());
+            shipment.setVehicleId(vehicle.getId());
         }
 
-        // Update status if currently PENDING or SCHEDULED
-        if (shipment.getStatus() == ShipmentStatus.PENDING || shipment.getStatus() == ShipmentStatus.SCHEDULED) {
+        // Update status when assigning from queue or re-dispatching a delayed/failed shipment
+        if (shipment.getStatus() == ShipmentStatus.PENDING
+                || shipment.getStatus() == ShipmentStatus.SCHEDULED
+                || shipment.getStatus() == ShipmentStatus.DELAYED
+                || shipment.getStatus() == ShipmentStatus.FAILED_DELIVERY) {
             ShipmentStatus oldStatus = shipment.getStatus();
             shipment.setStatus(ShipmentStatus.ASSIGNED);
             recordHistory(shipment.getId(), oldStatus, ShipmentStatus.ASSIGNED, "Assigned to driver " + driver.getName() + " and vehicle " + vehicle.getRegistrationNumber(), "SYSTEM");
@@ -321,8 +453,8 @@ public class ShipmentService {
 
         notificationService.addNotification(
                 NotificationType.DRIVER_ASSIGNED,
-                "Driver Assigned",
-                "Driver " + driver.getName() + " assigned to shipment " + shipment.getId(),
+                "New Shipment Assigned",
+                "You have been assigned shipment " + shipment.getId() + " (" + shipment.getDeliveryAddress() + ").",
                 shipment.getId(),
                 driver.getUserId()
         );
@@ -337,6 +469,9 @@ public class ShipmentService {
 
         auditLogService.recordCurrent("SHIPMENT_RESOURCES_ASSIGNED", "SHIPMENT", shipment.getId(),
                 "Assigned driver " + driver.getName() + " and vehicle " + vehicle.getRegistrationNumber() + (routeId != null ? " on route " + routeId : ""));
+        if (dashboardEventService != null) {
+            dashboardEventService.publishAfterCommit("SHIPMENT_ASSIGNED", saved.getId());
+        }
 
         return saved;
     }
@@ -345,6 +480,11 @@ public class ShipmentService {
         if (shipment == null) return;
         Delivery existing = deliveryRepository.findByShipmentId(shipment.getId()).orElse(null);
         if (existing != null) {
+            if (existing.getStatus() == DeliveryStatus.FAILED && shipment.getStatus() == ShipmentStatus.ASSIGNED) {
+                existing.setStatus(DeliveryStatus.SCHEDULED);
+                existing.setFailureReason(null);
+                existing.setDeliveryDate(null);
+            }
             existing.setDriverId(shipment.getDriverId());
             existing.setVehicleId(shipment.getVehicleId());
             existing.setRouteId(shipment.getRouteId());

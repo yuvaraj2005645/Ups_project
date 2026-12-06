@@ -99,7 +99,7 @@ class BackendSecurityAndEndpointsIntegrationTest {
         when(dashboardService.getOverview(null, false)).thenReturn(DashboardOverviewResponse.builder().totalShipments(5).build());
         when(reportService.exportShipmentsCsv(null, null)).thenReturn("ID,Customer\nSH-1,Acme\n");
         when(warehouseService.getById("WH-01")).thenReturn(Warehouse.builder().id("WH-01").name("Hub").build());
-        when(shipmentRepository.findAll()).thenReturn(List.of(Shipment.builder().id("SH-1").warehouseId("WH-01").build()));
+        when(shipmentRepository.findByWarehouseId("WH-01")).thenReturn(List.of(Shipment.builder().id("SH-1").warehouseId("WH-01").build()));
 
         mockMvc.perform(get("/api/dashboard/overview").header("Authorization", "Bearer " + dispatcherToken))
                 .andExpect(status().isOk())

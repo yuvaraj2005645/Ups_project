@@ -1,4 +1,5 @@
 import api from "./api";
+import { emitOpsSync } from "../utils/opsSync";
 
 export const aiService = {
   // Driver AI APIs
@@ -7,18 +8,9 @@ export const aiService = {
     return res.data?.data;
   },
 
-  parseVoiceUpdate: async (payload) => {
-    const res = await api.post("/ai/driver/voice-update/parse", payload);
-    return res.data?.data;
-  },
-
-  confirmVoiceUpdate: async (payload) => {
-    const res = await api.post("/ai/driver/voice-update/confirm", payload);
-    return res.data?.data;
-  },
-
   reportException: async (payload) => {
     const res = await api.post("/ai/driver/exceptions", payload);
+    emitOpsSync("DELIVERY_EXCEPTION", payload?.shipmentId || "");
     return res.data?.data;
   },
 

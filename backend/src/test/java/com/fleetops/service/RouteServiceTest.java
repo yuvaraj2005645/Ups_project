@@ -129,6 +129,7 @@ public class RouteServiceTest {
                 .userId("USR-003")
                 .name("Arun Kumar")
                 .email("driver@fleetops.com")
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
                 .status(DriverStatus.AVAILABLE)
                 .currentShipmentIds(new ArrayList<>())
                 .build();
@@ -223,6 +224,7 @@ public class RouteServiceTest {
                 .id("DR-02")
                 .userId("USR-D2")
                 .name("Driver Two")
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
                 .status(DriverStatus.AVAILABLE)
                 .currentShipmentIds(new ArrayList<>())
                 .build();
@@ -273,7 +275,12 @@ public class RouteServiceTest {
     @Test
     @DisplayName("Assigning shipment overweight for vehicle throws BusinessRuleException")
     void assignRouteExceedingVehicleCapacityThrows() {
-        Driver driver = Driver.builder().id("DR-01").name("Driver One").status(DriverStatus.AVAILABLE).build();
+        Driver driver = Driver.builder()
+                .id("DR-01")
+                .name("Driver One")
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
+                .status(DriverStatus.AVAILABLE)
+                .build();
         Vehicle smallVan = Vehicle.builder()
                 .id("VH-SMALL")
                 .registrationNumber("TN-09-SM-0001")
@@ -347,5 +354,180 @@ public class RouteServiceTest {
         when(routeRepository.findById("RT-UNKNOWN")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> routeService.getById("RT-UNKNOWN"));
+    }
+
+    @Test
+    @DisplayName("Assigning delivered shipment throws BusinessRuleException")
+    void assignDeliveredShipmentThrows() {
+        Driver driver = Driver.builder()
+                .id("DR-01")
+                .name("Verified Driver")
+                .status(DriverStatus.AVAILABLE)
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
+                .build();
+        Vehicle vehicle = Vehicle.builder()
+                .id("VH-01")
+                .registrationNumber("TN-01-AA-1000")
+                .status(VehicleStatus.AVAILABLE)
+                .maxWeightKg(2000)
+                .maxVolumeM3(20)
+                .build();
+        Shipment delivered = Shipment.builder()
+                .id("SH-DONE")
+                .status(ShipmentStatus.DELIVERED)
+                .weightKg(50)
+                .volumeM3(1)
+                .build();
+        Route route = Route.builder()
+                .id("RT-NEW")
+                .name("Test Route")
+                .status(RouteStatus.PLANNED)
+                .stops(new ArrayList<>())
+                .shipmentIds(new ArrayList<>())
+                .build();
+
+        when(routeRepository.findById("RT-NEW")).thenReturn(Optional.of(route));
+        when(driverService.getById("DR-01")).thenReturn(driver);
+        when(shipmentRepository.findById("SH-DONE")).thenReturn(Optional.of(delivered));
+
+        assertThrows(BusinessRuleException.class, () -> routeService.assign(AssignRouteRequest.builder()
+                .routeId("RT-NEW")
+                .driverId("DR-01")
+                .vehicleId("VH-01")
+                .shipmentIds(List.of("SH-DONE"))
+                .build()));
+    }
+
+    @Test
+    @DisplayName("Assigning shipment already linked to another active route throws BusinessRuleException")
+    void assignShipmentAlreadyOnOtherRouteThrows() {
+        Driver driver = Driver.builder()
+                .id("DR-01")
+                .name("Verified Driver")
+                .status(DriverStatus.AVAILABLE)
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
+                .build();
+        Vehicle vehicle = Vehicle.builder()
+                .id("VH-01")
+                .registrationNumber("TN-01-AA-1000")
+                .status(VehicleStatus.AVAILABLE)
+                .maxWeightKg(2000)
+                .maxVolumeM3(20)
+                .build();
+        Shipment alreadyAssigned = Shipment.builder()
+                .id("SH-BUSY")
+                .status(ShipmentStatus.ASSIGNED)
+                .routeId("RT-OTHER")
+                .weightKg(50)
+                .volumeM3(1)
+                .build();
+        Route route = Route.builder()
+                .id("RT-NEW")
+                .name("New Route")
+                .status(RouteStatus.PLANNED)
+                .stops(new ArrayList<>())
+                .shipmentIds(new ArrayList<>())
+                .build();
+        Route otherActive = Route.builder()
+                .id("RT-OTHER")
+                .name("Other Active Route")
+                .status(RouteStatus.ACTIVE)
+                .build();
+
+        when(routeRepository.findById("RT-NEW")).thenReturn(Optional.of(route));
+        when(routeRepository.findById("RT-OTHER")).thenReturn(Optional.of(otherActive));
+        when(driverService.getById("DR-01")).thenReturn(driver);
+        when(shipmentRepository.findById("SH-BUSY")).thenReturn(Optional.of(alreadyAssigned));
+
+        assertThrows(BusinessRuleException.class, () -> routeService.assign(AssignRouteRequest.builder()
+                .routeId("RT-NEW")
+                .driverId("DR-01")
+                .vehicleId("VH-01")
+                .shipmentIds(List.of("SH-BUSY"))
+                .build()));
+    }
+
+    @Test
+    @DisplayName("Assigning vehicle already booked on same-day planned route throws BusinessRuleException")
+    void assignConflictingPlannedVehicleThrows() {
+        LocalDate today = LocalDate.now();
+        Driver driver = Driver.builder()
+                .id("DR-01")
+                .name("Verified Driver")
+                .status(DriverStatus.AVAILABLE)
+                .verificationStatus(DriverVerificationStatus.VERIFIED)
+                .build();
+        Vehicle vehicle = Vehicle.builder()
+                .id("VH-01")
+                .registrationNumber("TN-01-AA-1000")
+                .status(VehicleStatus.AVAILABLE)
+                .maxWeightKg(2000)
+                .maxVolumeM3(20)
+                .build();
+        Route targetRoute = Route.builder()
+                .id("RT-NEW")
+                .name("Target Route")
+                .status(RouteStatus.PLANNED)
+                .scheduledDate(today)
+                .stops(new ArrayList<>())
+                .shipmentIds(new ArrayList<>())
+                .build();
+        Route conflictingPlanned = Route.builder()
+                .id("RT-CONFLICT")
+                .name("Morning Corridor")
+                .status(RouteStatus.PLANNED)
+                .scheduledDate(today)
+                .vehicleId("VH-01")
+                .build();
+
+        when(routeRepository.findById("RT-NEW")).thenReturn(Optional.of(targetRoute));
+        when(driverService.getById("DR-01")).thenReturn(driver);
+        when(vehicleService.getById("VH-01")).thenReturn(vehicle);
+        when(routeRepository.findByVehicleId("VH-01")).thenReturn(List.of(conflictingPlanned));
+
+        assertThrows(BusinessRuleException.class, () -> routeService.assign(AssignRouteRequest.builder()
+                .routeId("RT-NEW")
+                .driverId("DR-01")
+                .vehicleId("VH-01")
+                .build()));
+    }
+
+    @Test
+    @DisplayName("Assign mutates stops collection in place for orphanRemoval Hibernate safety")
+    void assignPreservesStopsCollectionReference() {
+        List<RouteStop> originalStops = new ArrayList<>();
+        originalStops.add(RouteStop.builder().sequence(1).address("Old Stop").lat(13.0).lng(80.2).build());
+
+        Driver driver = Driver.builder().id("DR-01").name("Arun").status(DriverStatus.AVAILABLE)
+                .verificationStatus(DriverVerificationStatus.VERIFIED).licenseExpiry(LocalDate.now().plusYears(2)).build();
+        Vehicle vehicle = Vehicle.builder().id("VH-01").registrationNumber("TN-01-AA-1111")
+                .maxWeightKg(1000).maxVolumeM3(10).status(VehicleStatus.AVAILABLE).build();
+
+        Route route = Route.builder()
+                .id("RT-STOP-SAFE")
+                .name("Stop Safe Corridor")
+                .status(RouteStatus.PLANNED)
+                .scheduledDate(LocalDate.now().plusDays(1))
+                .originLat(13.0)
+                .originLng(80.2)
+                .stops(originalStops)
+                .shipmentIds(new ArrayList<>())
+                .build();
+
+        when(routeRepository.findById("RT-STOP-SAFE")).thenReturn(Optional.of(route));
+        when(driverService.getById("DR-01")).thenReturn(driver);
+        when(vehicleService.getById("VH-01")).thenReturn(vehicle);
+        when(routeRepository.save(any(Route.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Route saved = routeService.assign(AssignRouteRequest.builder()
+                .routeId("RT-STOP-SAFE")
+                .driverId("DR-01")
+                .vehicleId("VH-01")
+                .stops(List.of(StopRequest.builder().address("New Stop, Salem").lat(11.66).lng(78.14).build()))
+                .build());
+
+        assertSame(originalStops, saved.getStops());
+        assertEquals(1, saved.getStops().size());
+        assertEquals("New Stop, Salem", saved.getStops().get(0).getAddress());
     }
 }

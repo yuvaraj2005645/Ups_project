@@ -9,36 +9,45 @@ export const DriverDayPlannerModal = ({ isOpen, onClose, dayPlan, loading }) => 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-600 rounded-xl text-white">
+        <div className="p-4 sm:p-6 bg-slate-900 text-white flex items-start justify-between gap-3 border-b border-slate-800 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="p-2.5 bg-blue-600 rounded-xl text-white shrink-0">
               <Calendar className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-white">Driver Daily Route Planner</h3>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base sm:text-lg font-bold text-white">Driver Daily Route Planner</h3>
                 <AiBadge label="Manifest Copilot" />
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-300 mt-0.5 break-words">
                 Driver: <span className="text-white font-semibold">{dayPlan?.driverName || "Driver"}</span> · {dayPlan?.shiftDate || "Today"}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+          {loading ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              <p className="text-xs font-semibold">Generating your route &amp; stop schedule...</p>
+            </div>
+          ) : (
+          <>
           {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center">
               <span className="text-[11px] font-semibold text-slate-400 uppercase block">Total Manifest Stops</span>
               <span className="text-2xl font-bold text-slate-900">{dayPlan?.totalStops ?? 0}</span>
@@ -84,8 +93,8 @@ export const DriverDayPlannerModal = ({ isOpen, onClose, dayPlan, loading }) => 
                           : "bg-white border-slate-200 hover:border-blue-400 shadow-sm"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
                           <span
                             className={`w-7 h-7 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
                               isDelivered
@@ -95,10 +104,10 @@ export const DriverDayPlannerModal = ({ isOpen, onClose, dayPlan, loading }) => 
                           >
                             {stop.sequence}
                           </span>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-sm text-slate-900">{stop.customerName}</span>
-                              <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono font-semibold">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-sm text-slate-900 break-words">{stop.customerName}</span>
+                              <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono font-semibold shrink-0">
                                 {stop.shipmentId}
                               </span>
                             </div>
@@ -146,6 +155,8 @@ export const DriverDayPlannerModal = ({ isOpen, onClose, dayPlan, loading }) => 
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
 
         {/* Footer */}

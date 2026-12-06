@@ -7,6 +7,7 @@ import com.fleetops.dto.ReassignDeliveryRequest;
 import com.fleetops.dto.UpdateDeliveryRequest;
 import com.fleetops.dto.UpdateDeliveryStatusRequest;
 import com.fleetops.model.Delivery;
+import com.fleetops.model.DeliveryStatus;
 import com.fleetops.model.Driver;
 import com.fleetops.service.DriverService;
 import com.fleetops.service.DeliveryService;
@@ -96,6 +97,9 @@ public class DeliveryController {
     ) {
         Delivery delivery = deliveryService.getById(id);
         assertDriverOwnsDelivery(userDetails, delivery);
+        if (isDriver(userDetails) && request.getStatus() == DeliveryStatus.DELIVERED) {
+            throw new com.fleetops.exception.BusinessRuleException("Proof of Delivery must be submitted to complete a delivery.");
+        }
         Delivery updated = deliveryService.updateStatus(id, request.getStatus(), request.getRemarks(), request.getFailureReason());
         return ResponseEntity.ok(ApiResponse.ok("Delivery status updated to " + request.getStatus(), updated));
     }

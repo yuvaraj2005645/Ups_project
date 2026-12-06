@@ -122,10 +122,10 @@ export const RegisterPage = () => {
     <div className="login-page" style={{ fontFamily: "'Inter', sans-serif" }}>
       <AuthHeroCarousel />
 
-      <div className="login-right-panel flex-1 flex flex-col bg-[#F8FAFC] overflow-y-auto">
-        <div className="login-right-content flex-1 flex items-center justify-center">
+      <div className="login-right-panel bg-[#F8FAFC] overflow-y-auto">
+        <div className="login-right-content">
           <div className="login-content w-full max-w-[460px]">
-            <div className="flex items-center justify-center lg:justify-start gap-3 mb-5">
+            <div className="flex items-center justify-center lg:justify-start gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E40AF] to-[#2563EB] flex items-center justify-center font-black text-white text-base shadow-md shadow-blue-600/20">
                 FO
               </div>
@@ -147,12 +147,12 @@ export const RegisterPage = () => {
                 {registrationResult ? (
                   <div className="space-y-5 py-2" data-testid="registration-pending-screen">
                     <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-800">
-                          <Clock className="w-4 h-4 text-amber-600" />
+                          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
                           Pending Admin Approval
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
                           PENDING
                         </span>
                       </div>
@@ -170,9 +170,9 @@ export const RegisterPage = () => {
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-500">Registered Email</span>
-                        <span className="font-semibold text-slate-900">{registrationResult.email}</span>
+                      <div className="flex flex-wrap justify-between gap-2 min-w-0">
+                        <span className="text-slate-500 shrink-0">Registered Email</span>
+                        <span className="font-semibold text-slate-900 break-all text-right">{registrationResult.email}</span>
                       </div>
                       <div className="flex justify-between gap-2">
                         <span className="text-slate-500">Requested Role</span>
@@ -225,7 +225,7 @@ export const RegisterPage = () => {
                         <span className="login-field-label block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
                           Account Type
                         </span>
-                        <div className="grid grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                           {REGISTRATION_ROLES.map((item) => {
                             const Icon = item.icon;
                             const isSelected = selectedRole === item.id;

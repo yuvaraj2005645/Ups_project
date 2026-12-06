@@ -28,6 +28,10 @@ export const routeService = {
     const res = await api.post("/routes/optimize", payload);
     return res.data.data;
   },
+  evaluateCompatibility: async (payload) => {
+    const res = await api.post("/routes/compatibility", payload);
+    return res.data.data;
+  },
   assign: async (routeId, payload) => {
     const res = await api.post(`/routes/${routeId}/assign`, payload);
     emitOpsSync("ROUTE_ASSIGNED", routeId);

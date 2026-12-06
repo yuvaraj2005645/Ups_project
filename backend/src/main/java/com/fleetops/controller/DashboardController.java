@@ -41,7 +41,7 @@ public class DashboardController {
             @AuthenticationPrincipal UserDetails userDetails
     ) {
         boolean isAdmin = userDetails != null && userDetails.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
         DashboardOverviewResponse response = (from != null || to != null)
                 ? dashboardService.getOverview(range, from, to, isAdmin)
                 : dashboardService.getOverview(range, isAdmin);

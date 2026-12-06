@@ -31,7 +31,7 @@ public class User {
     @Enumerated(EnumType.STRING)
     private Role role; // enum: ADMIN, DISPATCHER, DRIVER
     private String phone;
-    @Column(name="profile_picture")
+    @Column(name="profile_picture", columnDefinition = "TEXT")
     private String profilePicture;
     private boolean active;
     @Enumerated(EnumType.STRING)
@@ -46,7 +46,7 @@ public class User {
     private String rejectedBy;
     @Column(name = "rejected_at")
     private LocalDateTime rejectedAt;
-    @Column(name = "rejection_reason")
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
     @Column(name="created_at")
     private LocalDateTime createdAt;
@@ -62,14 +62,6 @@ public class User {
     private String resetPasswordToken;
     @Column(name="reset_password_expires_at")
     private LocalDateTime resetPasswordExpiresAt;
-    @Column(name = "otp_code")
-    private String otpCode;
-    @Column(name = "otp_expires_at")
-    private LocalDateTime otpExpiresAt;
-    @Column(name = "otp_last_requested_at")
-    private LocalDateTime otpLastRequestedAt;
-    @Column(name = "otp_verified")
-    private Boolean otpVerified;
 
     @Column(name = "two_factor_enabled", nullable = false)
     @Builder.Default
@@ -91,6 +83,13 @@ public class User {
     @Column(name = "token_version", nullable = false)
     @Builder.Default
     private long tokenVersion = 0L;
+
+    @Column(name = "onboarding_completed", nullable = false)
+    @Builder.Default
+    private boolean onboardingCompleted = false;
+
+    @Column(name = "onboarding_completed_at")
+    private LocalDateTime onboardingCompletedAt;
 
     @Version
     @Builder.Default

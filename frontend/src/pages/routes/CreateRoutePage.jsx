@@ -10,6 +10,7 @@ import { driverService } from "../../services/driverService";
 import { shipmentService } from "../../services/shipmentService";
 import { useToast } from "../../components/Toast";
 import { Breadcrumb } from "../../components/Breadcrumb";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
 
 const waypointSchema = z.object({
   address: z.string().min(2, "Waypoint address required"),
@@ -56,37 +57,20 @@ export const CreateRoutePage = () => {
   } = useForm({
     resolver: zodResolver(routeSchema),
     defaultValues: {
-      name: "Chennai Central - Bengaluru Tech Corridor",
-      originName: "Chennai Central Logistics Hub",
-      originAddress: "Chennai Central Logistics Hub, Chennai, Tamil Nadu",
-      originLat: 13.0827,
-      originLng: 80.2707,
-      destinationAddress: "Electronic City Delivery Depot, Bengaluru, Karnataka",
-      destinationLat: 12.8452,
-      destinationLng: 77.6602,
-      totalDistanceKm: 345,
-      estimatedDurationMin: 360,
+      name: "",
+      originName: "",
+      originAddress: "",
+      originLat: 0,
+      originLng: 0,
+      destinationAddress: "",
+      destinationLat: 0,
+      destinationLng: 0,
+      totalDistanceKm: 10,
+      estimatedDurationMin: 30,
       scheduledDate: todayIso,
       vehicleId: "",
       driverId: "",
-      waypoints: [
-        {
-          address: "Vellore Highway Rest Stop, Vellore",
-          city: "Vellore",
-          lat: 12.9165,
-          lng: 79.1325,
-          sequenceOrder: 1,
-          shipmentId: ""
-        },
-        {
-          address: "Hosur Industrial Transit Hub, Hosur",
-          city: "Hosur",
-          lat: 12.7409,
-          lng: 77.8253,
-          sequenceOrder: 2,
-          shipmentId: ""
-        }
-      ]
+      waypoints: []
     }
   });
 
@@ -166,30 +150,44 @@ export const CreateRoutePage = () => {
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       <Breadcrumb items={[{ label: "Routes", path: "/routes" }, { label: "Create Route" }]} />
-      <div className="flex items-center space-x-3">
-        <button
-          onClick={() => navigate("/routes")}
-          className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Plan New Delivery Route</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Configure transit route origins, stops, mileage estimations, shipments, and driver allocations.
-          </p>
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center space-x-3">
+          <button
+            type="button"
+            onClick={() => navigate("/routes")}
+            aria-label="Back to Routes"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Plan New Delivery Route</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Configure corridor details manually or use the guided Shipment Assignment Wizard.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <ContextualHelpButton topicId="dispatcher-routes-stops" label="Route Guide" />
+          <button
+            type="button"
+            onClick={() => navigate("/assign-shipments")}
+            className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-bold"
+          >
+            Open Assignment Wizard
+          </button>
         </div>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         {/* Basic Route Specs */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100">
-            <Navigation className="w-4 h-4 text-primary" />
+            <Navigation className="w-4 h-4 text-primary shrink-0" />
             <span>Route Identification & Fleet Allocation</span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="sm:col-span-2 lg:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Route Name <span className="text-rose-500">*</span>
               </label>
@@ -230,19 +228,26 @@ export const CreateRoutePage = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Assigned Driver
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Assigned Driver (Verified & Available)
+                </label>
+                <ContextualHelpButton topicId="dispatcher-verified-drivers" label="Eligibility" />
+              </div>
               <select
                 {...register("driverId")}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-slate-800"
               >
                 <option value="">-- Optional Driver --</option>
-                {drivers.map((d) => (
-                  <option key={d.id} value={d.id} disabled={d.status === "ON_LEAVE" || d.status === "INACTIVE"}>
-                    {d.name} ({d.city || "Fleet"} • {d.status})
-                  </option>
-                ))}
+                {drivers.map((d) => {
+                  const unverified = d.verificationStatus && d.verificationStatus !== "VERIFIED";
+                  const unavailable = d.status === "ON_LEAVE" || d.status === "INACTIVE" || d.status === "ASSIGNED" || d.status === "ON_DELIVERY";
+                  return (
+                    <option key={d.id} value={d.id} disabled={unverified || unavailable}>
+                      {d.name} ({unverified ? `Unverified: ${d.verificationStatus}` : `${d.city || "Fleet"} • ${d.status}`})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -337,13 +342,13 @@ export const CreateRoutePage = () => {
 
         {/* Attach Pending Shipments */}
         {pendingShipments.length > 0 && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-                <Package className="w-4 h-4 text-primary" />
+                <Package className="w-4 h-4 text-primary shrink-0" />
                 <span>Assign Pending Shipments ({selectedShipmentIds.length} selected)</span>
               </div>
-              <span className="text-xs text-slate-400">{pendingShipments.length} available</span>
+              <span className="text-xs text-slate-400 shrink-0">{pendingShipments.length} available</span>
             </div>
             <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
               {pendingShipments.map((s) => {
@@ -351,22 +356,24 @@ export const CreateRoutePage = () => {
                 return (
                   <label
                     key={s.id}
-                    className={`py-2.5 px-3 flex items-center justify-between cursor-pointer rounded-lg ${
+                    className={`py-2.5 px-2.5 sm:px-3 flex items-center justify-between gap-2 cursor-pointer rounded-lg ${
                       checked ? "bg-blue-50/70" : "hover:bg-slate-50"
                     }`}
                   >
-                    <div className="flex items-center space-x-3">
+                    <div className="flex items-start sm:items-center space-x-2.5 sm:space-x-3 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleShipment(s.id)}
-                        className="w-4 h-4 rounded border-slate-300 text-primary"
+                        className="w-4 h-4 rounded border-slate-300 text-primary shrink-0 mt-0.5 sm:mt-0"
                       />
-                      <div className="text-xs">
-                        <span className="font-mono font-bold text-slate-800">{s.id}</span>
-                        <span className="mx-1.5 text-slate-400">&bull;</span>
-                        <span className="font-semibold text-slate-700">{s.customerName}</span>
-                        <p className="text-[11px] text-slate-500">{s.deliveryAddress}</p>
+                      <div className="text-xs min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-1.5">
+                          <span className="font-mono font-bold text-slate-800">{s.id}</span>
+                          <span className="text-slate-400">&bull;</span>
+                          <span className="font-semibold text-slate-700 break-words">{s.customerName}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 break-words">{s.deliveryAddress}</p>
                       </div>
                     </div>
                     <span className="text-xs font-bold text-slate-700 shrink-0">{s.weightKg} kg</span>
@@ -378,10 +385,10 @@ export const CreateRoutePage = () => {
         )}
 
         {/* Dynamic Waypoints */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-              <MapPin className="w-4 h-4 text-emerald-600" />
+              <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Waypoints & Stops ({fields.length})</span>
             </div>
             <button
@@ -396,7 +403,7 @@ export const CreateRoutePage = () => {
                   shipmentId: ""
                 })
               }
-              className="inline-flex items-center px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center px-3 py-2 min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
             >
               <Plus className="w-3.5 h-3.5 mr-1" />
               Add Stop
@@ -404,40 +411,41 @@ export const CreateRoutePage = () => {
           </div>
           <div className="space-y-3">
             {fields.map((field, index) => (
-              <div key={field.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center space-x-3">
-                <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+              <div key={field.id} className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start sm:items-center gap-2.5 sm:gap-3">
+                <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0 mt-1 sm:mt-0">
                   {index + 1}
                 </div>
-                <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div className="sm:col-span-2">
                     <input
                       type="text"
                       placeholder="Stop address or landmark"
                       {...register(`waypoints.${index}.address`)}
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-1">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="number"
                       step="0.0001"
                       placeholder="Lat"
                       {...register(`waypoints.${index}.lat`, { valueAsNumber: true })}
-                      className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      className="w-full min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs"
                     />
                     <input
                       type="number"
                       step="0.0001"
                       placeholder="Lng"
                       {...register(`waypoints.${index}.lng`, { valueAsNumber: true })}
-                      className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      className="w-full min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs"
                     />
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => remove(index)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors"
+                  aria-label="Remove stop"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -446,11 +454,11 @@ export const CreateRoutePage = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-end space-x-3">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
           <button
             type="button"
             onClick={() => navigate("/routes")}
-            className="px-5 py-2.5 border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition-colors"
+            className="w-full sm:w-auto px-5 py-2.5 min-h-[42px] border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition-colors"
           >
             Cancel
           </button>

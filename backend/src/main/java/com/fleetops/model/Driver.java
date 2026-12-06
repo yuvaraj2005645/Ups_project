@@ -24,6 +24,7 @@ public class Driver {
     private String name;
     private String email;
     private String phone;
+    @Column(columnDefinition = "TEXT")
     private String address;
     private String city;
     @Column(name="license_number")
@@ -37,24 +38,27 @@ public class Driver {
     @Column(name="emergency_contact")
     private String emergencyContact;
     @Enumerated(EnumType.STRING)
-    @Column(name="verification_status")
-    private DriverVerificationStatus verificationStatus;
-    @Column(name="rejection_reason")
+    @Column(name="verification_status", nullable = false)
+    @Builder.Default
+    private DriverVerificationStatus verificationStatus = DriverVerificationStatus.PROFILE_INCOMPLETE;
+    @Column(name="rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
     @Column(name="verified_by")
     private String verifiedBy;
     @Column(name="verified_at")
     private LocalDateTime verifiedAt;
-    @Column(name="license_document_data")
+    @Column(name="license_document_data", columnDefinition = "TEXT")
     private String licenseDocumentData;
     @Column(name="license_document_name")
     private String licenseDocumentName;
     @Column(name="license_document_type")
     private String licenseDocumentType;
-    @Column(name="profile_photo_data")
+    @Column(name="profile_photo_data", columnDefinition = "TEXT")
     private String profilePhotoData;
     @Enumerated(EnumType.STRING)
-    private DriverStatus status; // AVAILABLE, ASSIGNED, ON_DELIVERY, ON_LEAVE, INACTIVE
+    @Column(nullable = false)
+    @Builder.Default
+    private DriverStatus status = DriverStatus.AVAILABLE; // AVAILABLE, ASSIGNED, ON_DELIVERY, ON_LEAVE, INACTIVE
     @Column(name="vehicle_id")
     private String vehicleId;
 
@@ -75,4 +79,8 @@ public class Driver {
     private int totalDeliveries;
     @Column(name="successful_deliveries")
     private int successfulDeliveries;
+
+    @Version
+    @Builder.Default
+    private Long version = 0L;
 }

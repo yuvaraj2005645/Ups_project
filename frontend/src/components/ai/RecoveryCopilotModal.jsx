@@ -54,34 +54,36 @@ export const RecoveryCopilotModal = ({ isOpen, onClose, shipmentId, onActionAppl
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-600 rounded-xl text-white">
+        <div className="p-4 sm:p-6 bg-slate-900 text-white flex items-start justify-between gap-3 border-b border-slate-800 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="p-2.5 bg-blue-600 rounded-xl text-white shrink-0">
               <Truck className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-bold text-white">AI Delivery Recovery Copilot</h3>
                 <AiBadge label="Dispatcher Copilot" />
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-300 mt-0.5 break-words">
                 Target: {shipmentId || "Distressed Consignment"} · Ranked feasible reallocation options
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-4 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {!data && !loading && (
             <div className="p-8 text-center space-y-3">
               <p className="text-xs text-slate-600">
@@ -121,16 +123,16 @@ export const RecoveryCopilotModal = ({ isOpen, onClose, shipmentId, onActionAppl
                     key={s.rank}
                     className="p-4 rounded-2xl border border-slate-200 hover:border-blue-400 bg-white shadow-sm space-y-3 transition-all"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-800 font-bold text-xs flex items-center justify-center shrink-0">
                           #{s.rank}
                         </span>
-                        <div>
-                          <span className="text-xs font-bold text-slate-900 block">
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold text-slate-900 block break-words">
                             {s.actionType.replace(/_/g, " ")}
                           </span>
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] text-slate-500 block break-words">
                             Vehicle: <strong className="text-slate-700">{s.targetVehicleRegistration}</strong> · Driver: <strong className="text-slate-700">{s.targetDriverName}</strong>
                           </span>
                         </div>

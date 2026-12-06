@@ -9,12 +9,13 @@ import { FilterDropdown } from "../../components/FilterDropdown";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../../contexts/AuthContext";
+import { ContextualHelpButton } from "../../components/help/ContextualHelpButton";
 
 export const RouteListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -103,32 +104,36 @@ export const RouteListPage = () => {
       header: "Actions",
       render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
         onClick={() => navigate(`/routes/${row.id}`)}
-        className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Route & Map"
       ><Eye className="w-4 h-4" /></button>{isAdmin && <button
         onClick={() => setDeleteTargetId(row.id)}
-        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Route"
       ><Trash2 className="w-4 h-4" /></button>}</div>
     }
   ];
-  return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Delivery Routes Directory</h2><p className="text-xs text-slate-500 mt-0.5">
-            Optimize corridor waypoints, mileage consumption, and scheduled road trajectories.
-          </p></div><div className="flex items-center space-x-2.5"><button
+  return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold text-slate-900 tracking-tight">Delivery Routes Directory</h2><ContextualHelpButton topicId="dispatcher-routes-stops" label="Route Guide" /></div><p className="text-xs text-slate-500 mt-0.5">
+            Plan corridors from origin warehouse to stops, or use the Assignment Wizard to assign shipments, trucks & drivers together.
+          </p></div><div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto"><button
+    type="button"
+    onClick={() => navigate("/assign-shipments")}
+    className="inline-flex items-center px-3.5 py-2.5 min-h-[40px] bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-semibold rounded-xl transition-all"
+  >Assign Shipments Wizard</button><button
     onClick={() => navigate("/routes/optimize")}
-    className="inline-flex items-center px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold rounded-xl transition-all"
-  ><Zap className="w-4 h-4 mr-1.5 text-emerald-600" />
+    className="inline-flex items-center px-3.5 py-2.5 min-h-[40px] bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold rounded-xl transition-all"
+  ><Zap className="w-4 h-4 mr-1.5 text-emerald-600 shrink-0" />
             AI Route Optimizer
           </button><button
     onClick={() => navigate("/routes/new")}
-    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all"
-  ><Plus className="w-4 h-4 mr-1.5" />
+    className="inline-flex items-center px-4 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all"
+  ><Plus className="w-4 h-4 mr-1.5 shrink-0" />
             Create Route
-          </button></div></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+          </button></div></div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by route name, start point, destination..."
-    className="w-full md:w-80"
+    className="w-full lg:w-80"
   /><FilterDropdown
     value={statusFilter}
     onChange={setStatusFilter}

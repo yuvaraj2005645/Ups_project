@@ -36,6 +36,8 @@ public class UserDTO {
     private boolean twoFactorEnabled;
     private String twoFactorMethod;
     private LocalDateTime twoFactorEnabledAt;
+    private boolean onboardingCompleted;
+    private LocalDateTime onboardingCompletedAt;
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean confirmationEmailSent;

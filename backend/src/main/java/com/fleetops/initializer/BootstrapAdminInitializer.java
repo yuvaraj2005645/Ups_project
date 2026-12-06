@@ -33,18 +33,22 @@ public class BootstrapAdminInitializer implements CommandLineRunner {
             if (adminPass.length() < 8) {
                 log.warn("Skipping initial administrator bootstrap: FLEETOPS_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters.");
             } else if (userRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
+                Role bootstrapRole = userRepository.findByRole(Role.SUPER_ADMIN).isEmpty()
+                        ? Role.SUPER_ADMIN
+                        : Role.ADMIN;
                 userRepository.save(User.builder()
                         .id("USR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                         .name(adminName.isEmpty() ? "FleetOps Administrator" : adminName)
                         .email(adminEmail)
                         .password(passwordEncoder.encode(adminPass))
-                        .role(Role.ADMIN)
+                        .role(bootstrapRole)
                         .approvalStatus(UserApprovalStatus.APPROVED)
                         .active(true)
                         .tokenVersion(0L)
                         .createdAt(LocalDateTime.now())
+                        .updatedAt(LocalDateTime.now())
                         .build());
-                log.info("Initialized environment-configured administrator account: {}", adminEmail);
+                log.info("Initialized environment-configured administrator account ({}): {}", bootstrapRole, adminEmail);
             }
         } else {
             log.debug("Initial administrator bootstrap skipped (FLEETOPS_BOOTSTRAP_ADMIN_EMAIL / PASSWORD not set).");

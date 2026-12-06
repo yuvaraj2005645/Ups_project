@@ -8,4 +8,5 @@ import java.util.List;
 public interface VehicleInspectionRepository extends JpaRepository<VehicleInspection, String> {
     List<VehicleInspection> findByDriverIdOrderByInspectedAtDesc(String driverId);
     List<VehicleInspection> findByRouteIdOrderByInspectedAtDesc(String routeId);
+    List<VehicleInspection> findByVehicleIdOrderByInspectedAtDesc(String vehicleId);
 }

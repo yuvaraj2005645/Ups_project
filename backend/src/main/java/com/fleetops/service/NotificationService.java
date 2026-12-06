@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -83,7 +84,7 @@ public class NotificationService {
 
         User user = resolveUser(userEmailOrId);
         String resolvedUserId = user != null ? user.getId() : userEmailOrId;
-        boolean isAdmin = user != null && user.getRole() == Role.ADMIN;
+        boolean isAdmin = user != null && user.getRole() != null && user.getRole().isAdminLevel();
         boolean isDriver = user != null && user.getRole() == Role.DRIVER;
 
         if (notification.getUserId() == null) {
@@ -120,33 +121,57 @@ public class NotificationService {
                 .filter(n -> matchesRecipient(n, resolvedUserId, resolvedEmail, isDriver))
                 .toList();
 
+        List<NotificationReadReceipt> receiptsToSave = new ArrayList<>();
+        List<Notification> notificationsToSave = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+
         for (Notification n : matching) {
             if (n.getUserId() == null) {
-                if (!alreadyReadBroadcastIds.contains(n.getId())) {
-                    recordBroadcastReadReceipt(n.getId(), resolvedUserId);
+                if (readReceiptRepository != null && !alreadyReadBroadcastIds.contains(n.getId())) {
+                    receiptsToSave.add(NotificationReadReceipt.builder()
+                            .id("NR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                            .notificationId(n.getId())
+                            .userId(resolvedUserId)
+                            .readAt(now)
+                            .build());
                 }
             } else if (!n.isRead()) {
                 n.setRead(true);
-                repository.save(n);
+                notificationsToSave.add(n);
             }
+        }
+        if (readReceiptRepository != null && !receiptsToSave.isEmpty()) {
+            readReceiptRepository.saveAll(receiptsToSave);
+        }
+        if (!notificationsToSave.isEmpty()) {
+            repository.saveAll(notificationsToSave);
         }
     }
 
     public Notification addNotification(NotificationType type, String title, String message, String relatedId, String userId) {
+        String normalizedUserId = null;
         if (userId != null && !userId.isBlank()) {
             User targetUser = resolveUser(userId);
-            String prefUserId = targetUser != null ? targetUser.getId() : userId;
-            if (!isNotificationAllowedByPreference(type, resolvePreferences(prefUserId))) {
+            if (targetUser != null) {
+                normalizedUserId = targetUser.getId();
+                if (!isNotificationAllowedByPreference(type, resolvePreferences(normalizedUserId))) {
+                    return null;
+                }
+            } else if (userRepository != null) {
+                // Prevent FK / VARCHAR(20) constraint failures when userId is an unlinked email address
                 return null;
+            } else {
+                normalizedUserId = userId;
             }
         }
+        final String recipientUserId = normalizedUserId;
         LocalDateTime dedupeCutoff = LocalDateTime.now().minusSeconds(10);
         Notification existing = repository.findByCreatedAtAfter(dedupeCutoff).stream()
                 .filter(n -> n.getType() == type
                         && ((relatedId == null && n.getRelatedId() == null)
                             || (relatedId != null && relatedId.equalsIgnoreCase(n.getRelatedId())))
-                        && ((userId == null && n.getUserId() == null)
-                            || (userId != null && userId.equalsIgnoreCase(n.getUserId())))
+                        && ((recipientUserId == null && n.getUserId() == null)
+                            || (recipientUserId != null && recipientUserId.equalsIgnoreCase(n.getUserId())))
                         && title != null && title.equals(n.getTitle())
                         && n.getCreatedAt() != null && n.getCreatedAt().isAfter(dedupeCutoff))
                 .findFirst()
@@ -161,7 +186,7 @@ public class NotificationService {
                 .title(title)
                 .message(message)
                 .relatedId(relatedId)
-                .userId(userId)
+                .userId(recipientUserId)
                 .read(false)
                 .createdAt(LocalDateTime.now())
                 .build();

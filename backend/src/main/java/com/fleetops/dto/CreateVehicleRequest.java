@@ -5,6 +5,7 @@ import com.fleetops.model.VehicleType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -39,6 +40,8 @@ public class CreateVehicleRequest {
     private int year;
     private String color;
     private String driverId;
+    @Size(max = 20, message = "Maintenance due date cannot exceed 20 characters")
     private String maintenanceDue;
+    @Size(max = 20, message = "Last maintenance date cannot exceed 20 characters")
     private String lastMaintenance;
 }

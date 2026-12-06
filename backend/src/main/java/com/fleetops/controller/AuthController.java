@@ -120,6 +120,21 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Profile updated successfully", updated));
     }
 
+    @PutMapping("/onboarding")
+    public ResponseEntity<ApiResponse<UserDTO>> updateOnboardingStatus(
+            @RequestBody(required = false) java.util.Map<String, Boolean> payload,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Unauthorized"));
+        }
+        boolean completed = payload == null || !Boolean.FALSE.equals(payload.get("completed"));
+        UserDTO updated = authService.updateOnboardingStatus(userDetails.getUsername(), completed);
+        return ResponseEntity.ok(ApiResponse.ok(
+                completed ? "Onboarding guide marked as completed" : "Onboarding walkthrough restarted",
+                updated));
+    }
+
     @GetMapping("/login-history")
     public ResponseEntity<ApiResponse<List<LoginHistoryItemDto>>> getLoginHistory(
             @AuthenticationPrincipal UserDetails userDetails,
@@ -144,6 +159,18 @@ public class AuthController {
         SessionActivityResponse activity = accountSecurityService.getSessionActivity(
                 userDetails.getUsername(), extractSessionId(request));
         return ResponseEntity.ok(ApiResponse.ok(activity));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @AuthenticationPrincipal UserDetails userDetails,
+            HttpServletRequest request
+    ) {
+        if (userDetails != null && accountSecurityService != null) {
+            accountSecurityService.logoutCurrentSession(
+                    userDetails.getUsername(), extractSessionId(request));
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Signed out successfully", null));
     }
 
     @PostMapping("/logout-other-sessions")

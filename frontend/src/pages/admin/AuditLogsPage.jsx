@@ -66,13 +66,14 @@ export const AuditLogsPage = () => {
   };
 
   const getActionBadge = (action) => {
-    if (action.includes("DELETE") || action.includes("FAILED") || action.includes("DEACTIVATE")) {
+    const normalized = String(action || "");
+    if (normalized.includes("DELETE") || normalized.includes("FAILED") || normalized.includes("DEACTIVATE")) {
       return "bg-rose-50 text-rose-700 border-rose-200";
     }
-    if (action.includes("CREATE") || action.includes("ACTIVATE")) {
+    if (normalized.includes("CREATE") || normalized.includes("ACTIVATE")) {
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
     }
-    if (action.includes("ALLOCATE") || action.includes("ASSIGN") || action.includes("DISPATCH")) {
+    if (normalized.includes("ALLOCATE") || normalized.includes("ASSIGN") || normalized.includes("DISPATCH")) {
       return "bg-blue-50 text-blue-700 border-blue-200";
     }
     return "bg-slate-50 text-slate-700 border-slate-200";
@@ -146,12 +147,12 @@ export const AuditLogsPage = () => {
       <Breadcrumb items={[{ label: "System Admin" }, { label: "Activity & Audit Logs" }]} />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shadow-sm">
+        <div className="min-w-0">
+          <div className="flex items-start sm:items-center space-x-3">
+            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shadow-sm shrink-0">
               <ClipboardList className="w-6 h-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-xl font-bold text-slate-900 tracking-tight">System Activity & Audit Logs</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Complete forensic audit trail tracking all shipments, vehicle allocations, route dispatches, and user account modifications.
@@ -161,19 +162,19 @@ export const AuditLogsPage = () => {
         </div>
         <button
           onClick={fetchLogs}
-          className="inline-flex items-center px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 shadow-sm transition-all self-start sm:self-auto space-x-1.5"
+          className="inline-flex items-center px-3.5 py-2 min-h-[40px] bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 shadow-sm transition-all self-start sm:self-auto space-x-1.5 shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh Trail</span>
         </button>
       </div>
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+      <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <SearchBar
           value={search}
           onChange={setSearch}
           placeholder="Search by details, actor, ID..."
-          className="w-full md:w-80"
+          className="w-full lg:w-80"
         />
         <div className="flex flex-wrap items-center gap-2">
           <FilterDropdown

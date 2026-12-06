@@ -35,22 +35,24 @@ export const DispatcherWorkloadSummaryCard = () => {
   if (!data) return null;
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
-      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl shrink-0">
             <Clock className="w-5 h-5" />
           </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Dispatcher Operations Copilot</h3>
-            <span className="text-xs text-slate-400">Real-time bottleneck radar & actionable items</span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-slate-900 break-words">Dispatcher Operations Copilot</h3>
+            <span className="text-xs text-slate-400 block">Real-time bottleneck radar & actionable items</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <AiBadge label="Workload Assistant" />
           <button
+            type="button"
             onClick={fetchSummary}
-            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors"
+            aria-label="Refresh summary"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors"
             title="Refresh summary"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -93,22 +95,22 @@ export const DispatcherWorkloadSummaryCard = () => {
               <Link
                 key={item.id}
                 to={item.targetUrl}
-                className="flex items-center justify-between p-3 rounded-2xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition-all text-xs group"
+                className="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition-all text-xs group"
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-2 h-2 rounded-full shrink-0 ${
                       item.severity === "HIGH" ? "bg-red-500" : "bg-amber-500"
                     }`}
                   />
-                  <div>
-                    <span className="font-bold text-slate-900 group-hover:text-blue-600 block">
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-900 group-hover:text-blue-600 block break-words">
                       {item.title}
                     </span>
-                    <span className="text-[11px] text-slate-500">{item.description}</span>
+                    <span className="text-[11px] text-slate-500 block break-words">{item.description}</span>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-blue-600 transition-transform" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-blue-600 transition-transform shrink-0" />
               </Link>
             ))}
           </div>

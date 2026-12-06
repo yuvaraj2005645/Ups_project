@@ -380,20 +380,20 @@ export const AuthHeroCarousel = () => {
       </div>
 
       <div className="login-left-content relative z-10 flex flex-col h-full">
-        <div className="login-brand-lockup flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="login-brand-lockup flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className="hero-accent-transition w-11 h-11 rounded-2xl flex items-center justify-center font-black text-white text-lg shadow-lg"
+              className="login-brand-logo hero-accent-transition w-11 h-11 rounded-2xl flex items-center justify-center font-black text-white text-lg shadow-lg shrink-0"
               style={{
                 background: `linear-gradient(135deg, ${heroSlide.accentFrom}, ${heroSlide.accentTo})`,
               }}
             >
               FO
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-white font-bold text-xl tracking-tight">FleetOps</div>
               <div
-                className="hero-accent-transition text-xs font-semibold tracking-widest uppercase"
+                className="hero-accent-transition text-xs font-semibold tracking-widest uppercase truncate"
                 style={{ color: heroSlide.accentLight, opacity: 0.85 }}
               >
                 Enterprise Logistics
@@ -402,7 +402,7 @@ export const AuthHeroCarousel = () => {
           </div>
 
           <span
-            className="hero-accent-transition px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border"
+            className="hero-accent-transition px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border shrink-0 whitespace-nowrap"
             style={{
               color: heroSlide.accentLight,
               background: `${heroSlide.accent}24`,
@@ -443,7 +443,7 @@ export const AuthHeroCarousel = () => {
             <HeroIllustration accent={heroSlide.accent} accentLight={heroSlide.accentLight} />
           </div>
 
-          <div className="login-stats grid grid-cols-2">
+          <div className="login-stats grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
             {heroSlide.stats.map((stat, idx) => {
               const Icon = stat.icon;
               return (
@@ -497,7 +497,7 @@ export const AuthHeroCarousel = () => {
           <div
             role="tablist"
             aria-label="Select showcase slide"
-            className="hero-carousel-dots flex items-center gap-1.5 shrink-0"
+            className="hero-carousel-dots flex items-center gap-1 shrink-0"
           >
             {HERO_SLIDES.map((slide, idx) => {
               const isSelected = idx === activeHeroSlide;
@@ -510,13 +510,17 @@ export const AuthHeroCarousel = () => {
                   aria-selected={isSelected}
                   aria-label={`Show ${slide.title} slide`}
                   onClick={() => handleSelectHeroSlide(idx)}
-                  className={`hero-dot-btn rounded-full transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
-                    isSelected ? "w-6 h-2" : "w-2 h-2 opacity-45 hover:opacity-80"
-                  }`}
-                  style={{
-                    backgroundColor: isSelected ? heroSlide.accentLight : "#FFFFFF",
-                  }}
-                />
+                  className="p-1.5 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                >
+                  <span
+                    className={`hero-dot-btn block rounded-full transition-all duration-300 ${
+                      isSelected ? "w-6 h-2" : "w-2 h-2 opacity-45 hover:opacity-80"
+                    }`}
+                    style={{
+                      backgroundColor: isSelected ? heroSlide.accentLight : "#FFFFFF",
+                    }}
+                  />
+                </button>
               );
             })}
           </div>

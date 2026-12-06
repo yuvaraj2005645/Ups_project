@@ -12,10 +12,20 @@ const clearStoredSession = () => {
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:8080/api",
+  timeout: 30000,
   headers: {
     "Content-Type": "application/json"
   }
 });
+
+const PUBLIC_AUTH_PATHS = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/accept-invitation",
+  "/unauthorized",
+];
 
 api.interceptors.request.use(
   (config) => {
@@ -35,7 +45,8 @@ api.interceptors.response.use(
   (error) => {
     if (error.response && error.response.status === 401) {
       clearStoredSession();
-      if (window.location.pathname !== "/login") {
+      const pathname = window.location.pathname;
+      if (!PUBLIC_AUTH_PATHS.some((p) => pathname.startsWith(p))) {
         window.location.href = "/login";
       }
     }

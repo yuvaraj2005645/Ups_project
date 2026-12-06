@@ -30,7 +30,7 @@ export const DriverSafetyCard = ({ driverId }) => {
 
   return (
     <div
-      className={`p-5 rounded-3xl border transition-all ${
+      className={`p-4 sm:p-5 rounded-3xl border transition-all ${
         isElevated
           ? "bg-amber-50/80 border-amber-300 shadow-sm shadow-amber-500/10"
           : isModerate
@@ -38,18 +38,18 @@ export const DriverSafetyCard = ({ driverId }) => {
           : "bg-white border-slate-200"
       }`}
     >
-      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/60">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/60">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`p-2 rounded-xl text-white ${
+            className={`p-2 rounded-xl text-white shrink-0 ${
               isElevated ? "bg-amber-500" : isModerate ? "bg-blue-600" : "bg-emerald-600"
             }`}
           >
             {isElevated ? <AlertTriangle className="w-4 h-4 text-slate-950 font-bold" /> : <ShieldAlert className="w-4 h-4" />}
           </div>
-          <div>
-            <h4 className="text-xs font-bold text-slate-900">Driver Workload & Safety Monitor</h4>
-            <span className="text-[10px] text-slate-500">
+          <div className="min-w-0">
+            <h4 className="text-xs font-bold text-slate-900 break-words">Driver Workload & Safety Monitor</h4>
+            <span className="text-[10px] text-slate-500 block">
               Shift analysis: {data.plannedStopsCount} stops · {Math.round(data.totalDistanceKm)} km planned
             </span>
           </div>
