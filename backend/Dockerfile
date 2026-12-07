@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: Build executable Spring Boot JAR with Maven + JDK 21
-# Note: Build context is the repository root (Ups_project/), so only backend/ is copied.
+# Build context is the backend/ directory (Render Root Directory: backend).
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
 
-COPY backend/pom.xml ./pom.xml
-COPY backend/src ./src
+COPY pom.xml ./pom.xml
+COPY src ./src
 RUN mvn -B clean package -DskipTests
 
 # Stage 2: Minimal non-root Java 21 runtime image

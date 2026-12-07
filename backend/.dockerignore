@@ -1,4 +1,9 @@
 target/
+bin/
+.settings/
+.classpath
+.project
+.factorypath
 .env
 .env.*
 !.env.example
