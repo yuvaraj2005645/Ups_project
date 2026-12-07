@@ -1,0 +1,22 @@
+# Exclude frontend, local secrets, build artifacts, and IDE/OS files from Docker build context
+frontend/
+**/node_modules/
+backend/target/
+backend/.settings/
+backend/.classpath
+backend/.project
+backend/.factorypath
+backend/bin/
+.git/
+.github/
+.vscode/
+.vercel/
+.env
+**/.env
+**/.env.*
+!**/.env.example
+*.log
+*.bat
+*.ps1
+*.md
+*.txt
