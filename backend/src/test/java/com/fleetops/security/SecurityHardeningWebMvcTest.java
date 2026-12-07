@@ -26,9 +26,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {
@@ -123,5 +127,37 @@ class SecurityHardeningWebMvcTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"customerRating\":\"not-a-number\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void corsPreflightAndLoginAllowVercelProductionOriginAndRejectUntrustedOrigin() throws Exception {
+        String vercelOrigin = "https://fleetops-frontend-nine.vercel.app";
+
+        mockMvc.perform(options("/api/auth/login")
+                        .header("Origin", vercelOrigin)
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "Authorization, Content-Type, Accept, Origin"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", vercelOrigin))
+                .andExpect(header().string("Access-Control-Allow-Methods", containsString("POST")))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("Authorization")))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("Content-Type")));
+
+        when(authService.login(any(), any())).thenReturn(
+                com.fleetops.dto.LoginResponse.builder().token("jwt-test-token").build()
+        );
+
+        mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", vercelOrigin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"driver@fleetops.com\",\"password\":\"Secret#123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", vercelOrigin));
+
+        mockMvc.perform(options("/api/auth/login")
+                        .header("Origin", "https://untrusted.example.com")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 }

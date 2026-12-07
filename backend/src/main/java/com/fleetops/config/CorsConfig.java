@@ -21,20 +21,24 @@ public class CorsConfig {
     @Value("${fleetops.app.base-url:}")
     private String frontendBaseUrl;
 
+    @Value("${fleetops.cors.production-origins:}")
+    private String productionOrigins;
+
+    private void addNormalizedOrigins(Set<String> target, String rawOrigins) {
+        if (rawOrigins == null || rawOrigins.isBlank()) {
+            return;
+        }
+        Arrays.stream(rawOrigins.split(","))
+                .map(s -> s.trim().replaceAll("/+$", ""))
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .forEach(target::add);
+    }
+
     List<String> resolveAllowedOrigins() {
         Set<String> origins = new LinkedHashSet<>();
-        if (allowedOrigins != null && !allowedOrigins.isBlank()) {
-            Arrays.stream(allowedOrigins.split(","))
-                    .map(s -> s.trim().replaceAll("/+$", ""))
-                    .filter(s -> !s.isEmpty() && !"*".equals(s))
-                    .forEach(origins::add);
-        }
-        if (frontendBaseUrl != null && !frontendBaseUrl.isBlank()) {
-            String normalized = frontendBaseUrl.trim().replaceAll("/+$", "");
-            if (!normalized.isEmpty() && !"*".equals(normalized)) {
-                origins.add(normalized);
-            }
-        }
+        addNormalizedOrigins(origins, productionOrigins);
+        addNormalizedOrigins(origins, allowedOrigins);
+        addNormalizedOrigins(origins, frontendBaseUrl);
         if (origins.isEmpty()) {
             origins.add("http://localhost:5173");
             origins.add("http://localhost:3000");
@@ -47,9 +51,9 @@ public class CorsConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(resolveAllowedOrigins());
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("*"));
-        configuration.setExposedHeaders(List.of("Content-Disposition", "Cache-Control", "Content-Type"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
+        configuration.setExposedHeaders(List.of("Authorization", "Content-Disposition", "Cache-Control", "Content-Type"));
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
