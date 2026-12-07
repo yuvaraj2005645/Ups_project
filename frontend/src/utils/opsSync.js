@@ -1,8 +1,9 @@
 import { invalidateBySyncEvent } from "../services/apiCache";
+import { API_BASE_URL } from "../config/apiBase";
 
 const CHANNEL_NAME = "fleetops_ops_sync";
 const WINDOW_EVENT = "fleetops:ops-updated";
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080/api";
+const API_BASE = API_BASE_URL;
 const FOCUS_THROTTLE_MS = 15000;
 
 const getToken = () =>

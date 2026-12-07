@@ -5,8 +5,16 @@
 
 # Environment / credentials — NEVER commit these
 .env
+.env.*
 backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 *.env.local
+.vercel/
 
 # IDE files
 .idea/

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { clearApiCache } from "./apiCache";
+import { API_BASE_URL } from "../config/apiBase";
 
 const getStoredToken = () =>
   localStorage.getItem("fleetops_token") || sessionStorage.getItem("fleetops_token");
@@ -12,7 +13,7 @@ const clearStoredSession = () => {
 };
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8080/api",
+  baseURL: API_BASE_URL,
   timeout: 30000,
   headers: {
     "Content-Type": "application/json"
