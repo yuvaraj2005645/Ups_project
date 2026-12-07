@@ -155,4 +155,24 @@ public class AdminAiServiceTest {
         assertTrue(res.isSupportedByData());
         assertTrue(res.getAnswer().contains("TN05AB1000"));
     }
+
+    @Test
+    @DisplayName("Fleet utilization handles vehicles with null type, status, manufacturer, or model without NPE")
+    void testFleetUtilizationNullSafe() {
+        Vehicle partialVehicle = Vehicle.builder()
+                .id("VH-PARTIAL")
+                .registrationNumber("KA09XX0001")
+                .maxWeightKg(1000.0)
+                .currentWeightKg(100.0)
+                .maxVolumeM3(10.0)
+                .currentVolumeM3(1.0)
+                .build();
+
+        when(vehicleRepository.findAll()).thenReturn(List.of(partialVehicle));
+
+        FleetUtilizationInsightsResponse res = adminAiService.getFleetUtilizationInsights();
+
+        assertNotNull(res);
+        assertEquals(1, res.getTotalFleetCount());
+    }
 }

@@ -174,6 +174,7 @@ public class DashboardService {
 
         List<Map<String, Object>> recentActivity = buildRecentActivity(allShipments, allDeliveries, routeList);
         List<Map<String, Object>> pendingActions = buildPendingActions(allShipments, vehicleList, routeList, allDeliveries);
+        List<User> pendingUsers = includeAdminApprovals ? getPendingUsersStream() : Collections.emptyList();
 
         return DashboardOverviewResponse.builder()
                 .totalShipments(shipmentList.size())
@@ -215,10 +216,10 @@ public class DashboardService {
                 .routePerformanceData(routePerf)
                 .recentActivity(recentActivity)
                 .pendingActions(pendingActions)
-                .pendingApprovalsCount(includeAdminApprovals ? getPendingUsersStream().size() : 0)
-                .pendingDriverRegistrations(includeAdminApprovals ? getPendingUsersStream().stream().filter(u -> u.getRole() == Role.DRIVER).count() : 0)
-                .pendingDispatcherRegistrations(includeAdminApprovals ? getPendingUsersStream().stream().filter(u -> u.getRole() == Role.DISPATCHER).count() : 0)
-                .pendingUsers(includeAdminApprovals ? getPendingUsersStream().stream().limit(10).map(this::toSummaryDto).toList() : Collections.emptyList())
+                .pendingApprovalsCount(includeAdminApprovals ? pendingUsers.size() : 0)
+                .pendingDriverRegistrations(includeAdminApprovals ? pendingUsers.stream().filter(u -> u.getRole() == Role.DRIVER).count() : 0)
+                .pendingDispatcherRegistrations(includeAdminApprovals ? pendingUsers.stream().filter(u -> u.getRole() == Role.DISPATCHER).count() : 0)
+                .pendingUsers(includeAdminApprovals ? pendingUsers.stream().limit(10).map(this::toSummaryDto).toList() : Collections.emptyList())
                 .build();
     }
 

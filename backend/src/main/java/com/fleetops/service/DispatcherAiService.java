@@ -423,7 +423,18 @@ public class DispatcherAiService {
                 isBlocking = true;
             }
 
-            if (driver.getLicenseExpiry() != null && driver.getLicenseExpiry().isBefore(LocalDate.now())) {
+            if (driver.getVerificationStatus() != null
+                    && driver.getVerificationStatus() != DriverVerificationStatus.VERIFIED) {
+                conflicts.add(AssignmentConflictDtos.ConflictDetail.builder()
+                        .type("DRIVER_UNVERIFIED")
+                        .severity("HARD_BLOCK")
+                        .message("Driver " + driver.getName() + " is not verified for dispatch (" + driver.getVerificationStatus() + ").")
+                        .suggestedAlternative("Complete Admin license and credential verification before assigning.")
+                        .build());
+                isBlocking = true;
+            }
+
+            if (driver.getLicenseExpiry() != null && !driver.getLicenseExpiry().isAfter(LocalDate.now())) {
                 conflicts.add(AssignmentConflictDtos.ConflictDetail.builder()
                         .type("DRIVER_LICENSE_EXPIRED")
                         .severity("HARD_BLOCK")
@@ -537,7 +548,7 @@ public class DispatcherAiService {
                 .customerName(shipment.getCustomerName())
                 .destinationAddress(shipment.getDeliveryAddress())
                 .expectedDeliveryDate(expected)
-                .currentStatus(shipment.getStatus().name())
+                .currentStatus(shipment.getStatus() != null ? shipment.getStatus().name() : "UNKNOWN")
                 .riskLevel(riskLevel)
                 .riskScorePercent(riskScore)
                 .ruleBasedEstimate(true)

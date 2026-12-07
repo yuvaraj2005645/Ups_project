@@ -200,4 +200,29 @@ public class DispatcherAiServiceTest {
         assertEquals(1, res.getUnavailableVehiclesCount());
         assertFalse(res.getUrgentActionItems().isEmpty());
     }
+
+    @Test
+    @DisplayName("Assignment conflict detector blocks unverified drivers and licenses expiring today")
+    void testAssignmentConflictUnverifiedAndExpiringTodayDriver() {
+        Driver unverifiedExpiring = Driver.builder()
+                .id("DR-EXP-UNV")
+                .name("Ravi")
+                .status(DriverStatus.AVAILABLE)
+                .verificationStatus(DriverVerificationStatus.PENDING_VERIFICATION)
+                .licenseExpiry(LocalDate.now())
+                .build();
+
+        when(driverRepository.findById("DR-EXP-UNV")).thenReturn(Optional.of(unverifiedExpiring));
+
+        AssignmentConflictDtos.CheckRequest req = AssignmentConflictDtos.CheckRequest.builder()
+                .driverId("DR-EXP-UNV")
+                .build();
+
+        AssignmentConflictDtos.CheckResponse res = dispatcherAiService.detectAssignmentConflicts(req);
+
+        assertTrue(res.isHasConflict());
+        assertTrue(res.isBlocking());
+        assertTrue(res.getConflicts().stream().anyMatch(c -> "DRIVER_UNVERIFIED".equals(c.getType())));
+        assertTrue(res.getConflicts().stream().anyMatch(c -> "DRIVER_LICENSE_EXPIRED".equals(c.getType())));
+    }
 }

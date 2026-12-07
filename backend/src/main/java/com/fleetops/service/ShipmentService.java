@@ -234,9 +234,12 @@ public class ShipmentService {
                         changed = true;
                     }
                     if (route.getStops() != null) {
-                        route.getStops().stream()
-                                .filter(st -> shipment.getId().equalsIgnoreCase(st.getShipmentId()))
-                                .forEach(st -> st.setShipmentId(null));
+                        for (RouteStop st : route.getStops()) {
+                            if (shipment.getId().equalsIgnoreCase(st.getShipmentId())) {
+                                st.setShipmentId(null);
+                                changed = true;
+                            }
+                        }
                     }
                     if (changed) {
                         route.setUpdatedAt(LocalDateTime.now());
@@ -548,12 +551,19 @@ public class ShipmentService {
         }
         if (shipment.getRouteId() != null && !shipment.getRouteId().isBlank()) {
             routeRepository.findById(shipment.getRouteId()).ifPresent(route -> {
+                boolean changed = false;
                 if (route.getShipmentIds() != null && route.getShipmentIds().removeIf(sid -> id.equalsIgnoreCase(sid))) {
-                    if (route.getStops() != null) {
-                        route.getStops().stream()
-                                .filter(st -> id.equalsIgnoreCase(st.getShipmentId()))
-                                .forEach(st -> st.setShipmentId(null));
+                    changed = true;
+                }
+                if (route.getStops() != null) {
+                    for (RouteStop st : route.getStops()) {
+                        if (id.equalsIgnoreCase(st.getShipmentId())) {
+                            st.setShipmentId(null);
+                            changed = true;
+                        }
                     }
+                }
+                if (changed) {
                     route.setUpdatedAt(LocalDateTime.now());
                     routeRepository.save(route);
                 }

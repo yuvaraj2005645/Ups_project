@@ -133,18 +133,20 @@ public class AdminAiService {
                 activeCount++;
             }
 
+            String vehicleModel = ((v.getManufacturer() != null ? v.getManufacturer() + " " : "")
+                    + (v.getModel() != null ? v.getModel() : "")).trim();
             FleetUtilizationInsightsResponse.VehicleInsight insight = FleetUtilizationInsightsResponse.VehicleInsight.builder()
                     .vehicleId(v.getId())
                     .registrationNumber(v.getRegistrationNumber())
-                    .model(v.getManufacturer() + " " + v.getModel())
-                    .type(v.getType().name())
+                    .model(vehicleModel.isEmpty() ? "Fleet Vehicle" : vehicleModel)
+                    .type(v.getType() != null ? v.getType().name() : "UNKNOWN")
                     .currentWeightKg(v.getCurrentWeightKg())
                     .maxWeightKg(v.getMaxWeightKg())
                     .weightUtilizationPercent(Math.round(weightPct * 10.0) / 10.0)
                     .currentVolumeM3(v.getCurrentVolumeM3())
                     .maxVolumeM3(v.getMaxVolumeM3())
                     .volumeUtilizationPercent(Math.round(volPct * 10.0) / 10.0)
-                    .status(v.getStatus().name())
+                    .status(v.getStatus() != null ? v.getStatus().name() : "UNKNOWN")
                     .build();
 
             if (v.getStatus() == VehicleStatus.AVAILABLE && weightPct < 20.0) {

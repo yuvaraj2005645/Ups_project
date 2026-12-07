@@ -134,7 +134,8 @@ public class DriverPortalController {
             throw new IllegalArgumentException("Route status is required");
         }
         RouteStatus newStatus = RouteStatus.valueOf(rawStatus.trim().toUpperCase());
-        Route updated = routeService.updateStatus(routeId, newStatus, userDetails.getUsername());
+        String actingDriverEmail = isDriver(userDetails) ? userDetails.getUsername() : null;
+        Route updated = routeService.updateStatus(routeId, newStatus, actingDriverEmail);
         return ResponseEntity.ok(ApiResponse.ok("Route status updated to " + newStatus, updated));
     }
 
@@ -154,7 +155,8 @@ public class DriverPortalController {
             throw new IllegalArgumentException("Stop status is required");
         }
         StopStatus newStatus = StopStatus.valueOf(rawStatus.trim().toUpperCase());
-        Route updated = routeService.updateStopStatus(routeId, sequence, newStatus, userDetails.getUsername());
+        String actingDriverEmail = isDriver(userDetails) ? userDetails.getUsername() : null;
+        Route updated = routeService.updateStopStatus(routeId, sequence, newStatus, actingDriverEmail);
         return ResponseEntity.ok(ApiResponse.ok("Stop #" + sequence + " updated to " + newStatus, updated));
     }
 
@@ -306,5 +308,10 @@ public class DriverPortalController {
         }
         TripLog saved = driverOperationsService.createTripLog(userDetails.getUsername(), request);
         return ResponseEntity.ok(ApiResponse.ok("Trip log recorded successfully", saved));
+    }
+
+    private boolean isDriver(UserDetails userDetails) {
+        return userDetails != null && userDetails.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_DRIVER".equals(authority.getAuthority()));
     }
 }

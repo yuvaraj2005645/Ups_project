@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
+import { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from "lucide-react";
 
 const ToastContext = createContext(void 0);
@@ -27,13 +27,21 @@ export const ToastProvider = ({ children }) => {
   const addToast = useCallback(
     (type, title, message, duration = 4e3) => {
       const id = Math.random().toString(36).substring(2, 9);
-      setToasts((prev) => [...prev, { id, type, title, message, duration }]);
+      let added = false;
+      setToasts((prev) => {
+        if (prev.some((t) => t.type === type && t.title === title && t.message === message)) {
+          return prev;
+        }
+        added = true;
+        return [...prev.slice(-3), { id, type, title, message, duration }];
+      });
       if (duration > 0) {
         const timer = setTimeout(() => {
           removeToast(id);
         }, duration);
         timersRef.current.set(id, timer);
       }
+      void added;
     },
     [removeToast]
   );
@@ -42,9 +50,13 @@ export const ToastProvider = ({ children }) => {
   const error = useCallback((title, message) => addToast("error", title, message, 5e3), [addToast]);
   const warning = useCallback((title, message) => addToast("warning", title, message), [addToast]);
   const info = useCallback((title, message) => addToast("info", title, message), [addToast]);
+  const contextValue = useMemo(
+    () => ({ toast: addToast, success, error, warning, info }),
+    [addToast, success, error, warning, info]
+  );
 
   return (
-    <ToastContext.Provider value={{ toast: addToast, success, error, warning, info }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       {/* Toast Container */}
       <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 flex flex-col space-y-2 sm:max-w-sm sm:w-full pointer-events-none">
