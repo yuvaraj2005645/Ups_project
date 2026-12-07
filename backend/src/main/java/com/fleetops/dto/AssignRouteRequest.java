@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,7 +15,6 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class AssignRouteRequest {
-    @NotBlank(message = "Route ID is required")
     private String routeId;
 
     @NotBlank(message = "Driver ID is required")
@@ -25,4 +25,18 @@ public class AssignRouteRequest {
 
     @Builder.Default
     private List<String> shipmentIds = new ArrayList<>();
+
+    /**
+     * When true (default in Shipment Assignment Wizard), preserves existing route shipments & stops
+     * and appends any new shipmentIds/stops without creating duplicates.
+     */
+    private Boolean appendShipments;
+
+    private List<StopRequest> stops;
+
+    private Double totalDistanceKm;
+
+    private Integer estimatedDurationMin;
+
+    private LocalDate scheduledDate;
 }

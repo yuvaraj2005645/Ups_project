@@ -1,7 +1,8 @@
 package com.fleetops.security;
 
 import com.fleetops.model.User;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.model.UserApprovalStatus;
+import com.fleetops.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -16,24 +17,26 @@ import java.util.List;
 @RequiredArgsConstructor
 public class UserDetailsServiceImpl implements UserDetailsService {
 
-    private final InMemoryDataStore dataStore;
+    private final UserRepository userRepository;
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        User user = dataStore.findUserByEmail(email)
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + email));
 
         List<SimpleGrantedAuthority> authorities = Collections.singletonList(
                 new SimpleGrantedAuthority("ROLE_" + (user.getRole() != null ? user.getRole().name() : "DRIVER"))
         );
 
-        return new org.springframework.security.core.userdetails.User(
+        boolean approved = user.getApprovalStatus() == null || user.getApprovalStatus() == UserApprovalStatus.APPROVED;
+        boolean enabled = user.isActive() && approved;
+
+        return new FleetOpsUserDetails(
+                user.getId(),
                 user.getEmail(),
                 user.getPassword(),
-                user.isActive(),
-                true,
-                true,
-                true,
+                enabled,
+                user.getTokenVersion(),
                 authorities
         );
     }

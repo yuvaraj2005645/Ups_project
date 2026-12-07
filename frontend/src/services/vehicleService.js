@@ -1,4 +1,6 @@
 import api from "./api";
+import { emitOpsSync } from "../utils/opsSync";
+
 export const vehicleService = {
   getAll: async (params) => {
     const res = await api.get("/vehicles", { params });
@@ -10,14 +12,17 @@ export const vehicleService = {
   },
   create: async (data) => {
     const res = await api.post("/vehicles", data);
+    emitOpsSync("VEHICLE_CREATED", res.data.data?.id);
     return res.data.data;
   },
   update: async (id, data) => {
     const res = await api.put(`/vehicles/${id}`, data);
+    emitOpsSync("VEHICLE_UPDATED", id);
     return res.data.data;
   },
   delete: async (id) => {
     await api.delete(`/vehicles/${id}`);
+    emitOpsSync("VEHICLE_DELETED", id);
   },
   getCapacity: async (id) => {
     const res = await api.get(`/vehicles/${id}/capacity`);
@@ -29,10 +34,12 @@ export const vehicleService = {
   },
   confirmAllocation: async (payload) => {
     const res = await api.post("/vehicles/confirm-allocation", payload);
+    emitOpsSync("VEHICLE_ALLOCATED", payload?.vehicleId);
     return res.data.data;
   },
   updateStatus: async (id, status) => {
     const res = await api.patch(`/vehicles/${id}/status`, { status });
+    emitOpsSync("VEHICLE_STATUS_UPDATED", id);
     return res.data.data;
   }
 };

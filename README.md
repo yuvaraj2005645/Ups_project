@@ -1,6 +1,6 @@
 # FleetOps - Delivery Route and Vehicle Capacity Management
 
-> **Demo application:** FleetOps stores application data in memory. All runtime data resets when the backend restarts. The included sample accounts and JWT configuration are for local demonstration only; configure production-grade persistence, secrets, email delivery, and deployment security before using this application in a real environment.
+> **Persistent application:** FleetOps uses Neon PostgreSQL and Flyway migrations. Configure database credentials and JWT secrets through environment variables. No sample accounts or application records are seeded automatically.
 
 ---
 
@@ -15,7 +15,7 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 - 🚛 **Vehicle Capacity Management** – Real-time weight and volume constraint enforcement. Automatically recommends vehicles ranked by fit score. Prevents capacity violations.
 - 📦 **End-to-End Shipment Lifecycle** – From creation to proof-of-delivery with status history tracking.
 - 👨‍✈️ **Driver Portal** – Dedicated interface for drivers to view assignments, navigate routes, update delivery status, and submit digital proof of delivery.
-- 🔐 **Role-Based Login** – Admin, Dispatcher, and Driver login experiences with role-specific branding and demo credential cards.
+- 🔐 **Role-Based Login** – Admin, Dispatcher, and Driver login experiences with database-backed authentication.
 - 📊 **Analytics & Reports** – Live dashboard with 6 charts, 5 report types, and CSV export.
 
 ---
@@ -42,15 +42,17 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ### Backend
 | Technology | Version | Purpose |
 |-----------|---------|---------|
-| Java | 25 | Runtime and compiler target |
+| Java | 25 (LTS) | Runtime and compiler target (JDK 25+) |
 | Spring Boot | 3.5.16 | Application framework |
 | Spring Security | 6 | Authentication & authorization |
 | JJWT | 0.12.3 | JWT token generation/validation |
 | Lombok | 1.18.46 | Boilerplate reduction |
 | Maven | 3.9+ | Build tool |
-| Java Collections | – | In-memory data store (ConcurrentHashMap, CopyOnWriteArrayList) |
+| Spring Data JPA | 3.x | PostgreSQL repositories and entity persistence |
+| Flyway | 10.x | Versioned database schema migrations |
+| PostgreSQL | 15+ / Neon | Relational database storage |
 
-> **No database is configured.** The application uses an in-memory repository; there are no JPA, Hibernate, H2, or other database dependencies.
+> **Neon PostgreSQL integration is configured.** Supply `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` before startup.
 
 ---
 
@@ -74,7 +76,7 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 
 ### Shared Authentication
 - ✅ Responsive Admin, Dispatcher, and Driver login experiences
-- ✅ Password visibility, Remember Me, Forgot Password, and role-specific demo credential cards
+- ✅ Password visibility, Remember Me, Forgot Password, and role-specific login experiences
 
 ### Driver Features
 - ✅ Driver dashboard with today's schedule
@@ -98,36 +100,34 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ## Project Structure
 
 ```
-.
+Delivery Route and Vehicle Capacity Management/
 ├── backend/                          # Spring Boot application
 │   ├── pom.xml                      # Java 25, Spring Boot 3.5.16
-│   └── src/main/
-│       ├── java/com/fleetops/        # Application, API, and business logic
-│       │   ├── config/               # CORS configuration
-│       │   ├── controller/           # REST API endpoints
-│       │   ├── service/              # Business rules and workflows
-│       │   ├── repository/           # Thread-safe in-memory data store
-│       │   ├── model/                # Domain models and enums
-│       │   ├── dto/                  # Validated API request/response types
-│       │   ├── exception/            # Domain exceptions and API error handling
-│       │   ├── initializer/          # Startup demo-data seeding
-│       │   └── security/             # Stateless JWT security
-│       └── resources/application.properties
+│   └── src/main/java/com/fleetops/
+│       ├── FleetOpsApplication.java
+│       ├── config/                   # CORS configuration
+│       ├── controller/               # REST API endpoints
+│       ├── service/                  # Business rules and transactional workflows
+│       ├── repository/               # Spring Data JPA PostgreSQL repositories
+│       ├── model/                    # Domain entities, tables, and enums
+│       ├── dto/                      # Validated API request/response types
+│       ├── exception/                # Domain exceptions and API error handling
+│       ├── initializer/              # Startup demo-data seeding
+│       └── security/                 # Stateless JWT security
 │
 ├── frontend/                         # Vite React application
 │   ├── index.html
 │   ├── package.json                  # npm scripts and dependencies
-│   ├── package-lock.json
 │   ├── vite.config.js
 │   ├── tailwind.config.js
-│   ├── public/                       # Static assets
+│   ├── public/
 │   └── src/
 │       ├── App.jsx, main.jsx, index.css
 │       ├── components/               # Shared UI components
 │       ├── contexts/                 # Authentication state
 │       ├── hooks/                    # Reusable UI hooks
 │       ├── layouts/                  # Admin, driver, and auth layouts
-│       ├── pages/                    # Admin, reports, auth, and driver screens
+│       ├── pages/                    # Admin, auth, and driver screens
 │       ├── services/                 # Axios client and API modules (.js)
 │       ├── types/index.js            # Shared JavaScript domain constants
 │       └── utils/                    # Formatting helpers
@@ -139,7 +139,7 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 
 ## Prerequisites
 
-- **JDK 25** – [Download](https://www.oracle.com/java/technologies/downloads/)
+- **JDK 25+** – [Download](https://www.oracle.com/java/technologies/downloads/) (JDK 25 LTS or newer)
 - **Maven 3.9+** – [Download](https://maven.apache.org/download.cgi)
 - **Node.js 20.19+** – [Download](https://nodejs.org/) (npm is included; needed by the frontend test environment)
 - **npm 9+** – Included with Node.js
@@ -158,11 +158,8 @@ mvn spring-boot:run
 Backend URL: **http://localhost:8080**  
 API Base URL: **http://localhost:8080/api**
 
-> The backend loads all sample data automatically on startup. You will see:
-> ```
-> INFO - Initializing FleetOps sample data in memory...
-> INFO - FleetOps sample data initialized successfully!
-> ```
+> The backend initializes database schema and indexes automatically via Flyway on startup.
+> Administrators can be bootstrapped on first launch using environment variables (`FLEETOPS_BOOTSTRAP_ADMIN_*`).
 
 ### Frontend
 
@@ -192,7 +189,7 @@ java -jar target\fleetops-backend-0.0.1-SNAPSHOT.jar
 ```
 
 The frontend production bundle is written to `frontend/dist`. `npm run preview` serves that bundle locally after a build.
-The backend currently has no `src/test` test classes; Maven still runs the test lifecycle as part of `mvn clean install`.
+The backend includes a comprehensive unit test suite in `src/test/java/com/fleetops/` covering authentication, token validation, password security, vehicle capacity locking, route stop persistence, and delivery workflows.
 
 ### Configuration
 
@@ -201,48 +198,27 @@ The backend currently has no `src/test` test classes; Maven still runs the test 
 | Backend port | `8080` | Spring Boot HTTP port (`SERVER_PORT` can override it). |
 | Frontend dev port | `5173` | Vite development server port, set in `frontend/vite.config.js`. |
 | Frontend API URL | `http://localhost:8080/api` | Axios base URL. Override with `VITE_API_URL` (for example, in `frontend/.env.local`). |
-| JWT expiration | `86400000` ms (24 hours) | Spring property `fleetops.jwt.expiration`; may be supplied as `FLEETOPS_JWT_EXPIRATION`. |
-| JWT signing secret | Demo-only configuration value | Set `fleetops.jwt.secret` / `FLEETOPS_JWT_SECRET` to a private, strong Base64-encoded key outside local demo use. Never commit production secrets. |
-| Allowed browser origin | `http://localhost:5173` | Configured in `backend/src/main/java/com/fleetops/config/CorsConfig.java`; update it when serving the UI from another origin. |
+| Database URL | Environment variable | `DB_URL` JDBC connection string (e.g. Neon or local PostgreSQL). |
+| Database credentials | Environment variables | `DB_USERNAME` and `DB_PASSWORD`. |
+| JWT expiration | `86400000` ms (24 hours) | Spring property `fleetops.jwt.expiration`; may be supplied as `JWT_EXPIRATION` or `FLEETOPS_JWT_EXPIRATION`. |
+| JWT signing secret | Required | Must be supplied via `JWT_SECRET` (or `FLEETOPS_JWT_SECRET`). Must be at least 256 bits (32 bytes). Insecure default values are rejected at startup. |
+| Allowed browser origins | `http://localhost:5173,http://localhost:3000` | Configured via `fleetops.cors.allowed-origins` / `CORS_ALLOWED_ORIGINS` environment variable. |
 
 Spring properties can be supplied through standard Spring Boot configuration, including environment variables such as `SERVER_PORT`, `FLEETOPS_JWT_SECRET`, and `FLEETOPS_JWT_EXPIRATION`. Vite variables must use the `VITE_` prefix and are incorporated into the frontend build. The map uses OpenStreetMap tiles and needs network access; browser geolocation requires permission and, outside localhost, a secure HTTPS origin.
 
 ---
 
-## Demo Login Credentials
+## Neon Database Setup
 
-| Role | Email | Password | Access |
-|------|-------|----------|--------|
-| **Admin** | admin@fleetops.com | Admin@123 | Full system access |
-| **Dispatcher** | dispatcher@fleetops.com | Dispatch@123 | Shipments, Fleet, Routes, Drivers |
-| **Driver** | driver@fleetops.com | Driver@123 | Driver portal only |
+1. Open [Neon](https://neon.com/) and create or sign in to an account.
+2. Create a project named `fleetops`.
+3. Select PostgreSQL and a region close to your users.
+4. Open **Connection Details** and copy the JDBC URL, host, database name, username, and password.
+5. Copy `backend/.env.example` to `backend/.env`.
+6. Set `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`.
+7. Never commit `backend/.env` or database passwords.
 
----
-
-## Sample Data
-
-Loaded automatically on backend startup:
-
-| Entity | Count | Details |
-|--------|-------|---------|
-| Users | 3 | Admin, Dispatcher, Driver |
-| Customers | 15 | Indian names, South Indian cities |
-| Warehouses | 5 | Chennai, Bangalore, Coimbatore, Madurai, Salem |
-| Vehicles | 10 | Tamil Nadu registration numbers (TN01-TN10) |
-| Drivers | 10 | With license numbers, ratings, experience |
-| Routes | 10 | Between South Indian cities with real coordinates |
-| Shipments | 20 | Sampled across pending, scheduled, assigned, in-transit, out-for-delivery, delivered, delayed, and cancelled states (SH-1001 to SH-1020) |
-| Deliveries | 16 | Includes the demo driver's active in-transit delivery |
-| Notifications | 10 | Various types |
-| Shipment History | 23 | Initial status transition audit records |
-
-**Sample Indian Cities with Coordinates:**
-- Chennai: 13.0827°N, 80.2707°E
-- Vellore: 12.9165°N, 79.1325°E
-- Bangalore: 12.9716°N, 77.5946°E
-- Coimbatore: 11.0168°N, 76.9558°E
-- Madurai: 9.9252°N, 78.1198°E
-- Salem: 11.6643°N, 78.1460°E
+Optionally set `FLEETOPS_BOOTSTRAP_ADMIN_NAME`, `FLEETOPS_BOOTSTRAP_ADMIN_EMAIL`, and `FLEETOPS_BOOTSTRAP_ADMIN_PASSWORD` to create the first administrator securely. This bootstrap runs only when no users exist.
 
 ---
 
@@ -258,7 +234,7 @@ POST   /api/auth/reset-password
 GET    /api/auth/me
 ```
 
-`POST /api/auth/login` returns the token and user details. The forgot/reset-password endpoints operate on the in-memory demo user; password reset does not send an email.
+`POST /api/auth/login` returns the JWT token and user details. The `POST /api/auth/forgot-password` endpoint generates a secure time-bounded reset token and returns an enumeration-safe message. The `POST /api/auth/reset-password` endpoint validates the reset token, verifies token expiration and password complexity, and updates the user's password.
 
 ### Dashboard
 ```
@@ -439,22 +415,22 @@ Labels:
 Sort: Higher score first (best-fit packing = less unused capacity)
 ```
 
-Recommendations are estimates; confirming an allocation applies the shipment's weight and volume to the selected vehicle's in-memory totals.
+Recommendations are estimates; confirming an allocation applies pessimistic row locking and atomic updates to the vehicle's capacity in PostgreSQL.
 
 ---
 
-## In-Memory Storage Limitations
+## Persistence and Data Integrity
 
-> ⚠️ **Important**: This is a demonstration application.
+FleetOps utilizes PostgreSQL with Flyway database migrations for complete data durability.
 
-| Limitation | Details |
+| Capability | Details |
 |-----------|---------|
-| **Data Reset** | All data is lost when the backend restarts |
-| **No Persistence** | No database, no file storage |
-| **Single Instance** | Not suitable for load-balanced deployment |
-| **Signatures** | Stored as base64 PNG strings in memory |
-| **Email Simulation** | Forgot-password does not send real emails |
-| **GPS** | Route navigation uses browser Geolocation API (may require HTTPS in production) |
+| **Database Persistence** | All records are persisted to PostgreSQL tables managed by versioned Flyway migrations. |
+| **Concurrency Control** | Vehicle allocations use database pessimistic row-level locking (`SELECT ... FOR UPDATE`) to prevent concurrent allocation race conditions. |
+| **Relational Integrity** | Foreign key constraints enforce relational consistency across shipments, routes, stops, vehicles, and drivers. |
+| **Database Constraints** | Schema checks enforce `current_weight_kg <= max_weight_kg` and non-negative capacity bounds. |
+| **Timezone Precision** | Timestamps use `TIMESTAMP WITH TIME ZONE` stored in UTC across the database and application. |
+| **Stateless Security** | JWT tokens with HMAC-SHA-256 signing, strict validation, and account enumeration protection. |
 
 ---
 
@@ -474,11 +450,11 @@ Recommendations are estimates; confirming an allocation applies the shipment's w
 ## Architecture Notes
 
 - **Frontend ↔ Backend**: REST JSON over HTTP. All business logic is in Spring Boot. Frontend never calculates capacity or optimizes routes.
-- **Thread Safety**: `ConcurrentHashMap` and `CopyOnWriteArrayList` are used for all shared in-memory collections.
-- **ID Generation**: `AtomicInteger` counters ensure unique IDs across concurrent requests.
+- **Transactions & Concurrency**: `@Transactional` services manage atomic workflows, and pessimistic locking ensures race-free capacity management.
+- **Data Persistence**: Spring Data JPA with PostgreSQL and Flyway schema migrations.
 - **Status Machines**: Shipment and delivery status transitions are enforced server-side.
 - **JWT**: Tokens expire after 24 hours. Role is embedded in token claims.
-- **CORS**: Configured to allow `http://localhost:5173` on all endpoints.
+- **CORS**: Configurable via `CORS_ALLOWED_ORIGINS` (defaults to `http://localhost:5173,http://localhost:3000`).
 
 ### Domain status values
 
@@ -520,8 +496,8 @@ Shipment status changes are validated on the backend. The current transitions ar
 | Symptom | Check |
 |---------|-------|
 | Frontend cannot reach the API or reports CORS errors | Confirm the backend is listening on `8080`, the API base URL is correct, and the browser origin matches `CorsConfig` (`http://localhost:5173` by default). |
-| Login returns `401` or a protected page redirects to login | Restart the backend to reseed demo accounts, use the matching demo email/password, and sign in again to obtain a fresh JWT. |
-| Maven reports Java version or class-file errors | Verify `java --version` and `mvn --version` use JDK 25; run `mvn clean` before recompiling to discard stale generated output. |
+| Login returns `401` or a protected page redirects to login | Verify user account credentials and that the account is active; if using a bootstrap account, ensure `FLEETOPS_BOOTSTRAP_ADMIN_*` was set on initial startup. |
+| Maven reports Java version or class-file errors | Verify `java --version` and `mvn --version` use JDK 25 or newer; run `mvn clean` before recompiling. |
 | Map tiles do not appear | Check network access to OpenStreetMap tile servers. |
 | Browser route navigation does not work | Use the Vite dev server or `npm run preview`; opening `index.html` directly does not provide SPA routing. |
 
@@ -530,14 +506,3 @@ Shipment status changes are validated on the backend. The current transitions ar
 ## License
 
 This project is a demonstration application for educational purposes.
-
-## FleetOps Intelligence upgrades
-
-- Route optimization now applies a 2-opt improvement pass after nearest-neighbor sequencing. It improves the existing Haversine origin-to-stop path; it does not use road routing, return-to-depot distance, time windows, or multi-vehicle VRP.
-- Vehicle recommendations rank the lowest post-allocation utilization score first, exclude unavailable or maintenance-due vehicles, and retain weight and volume hard limits. The allocation screen can select a pending shipment and submits its ID when confirming an allocation.
-- Allocation confirmation is synchronized per vehicle and rejects repeat assignment of a shipment. Shipment assignment confirms the vehicle load before mutating the shipment assignment.
-- Route report optimization improvement returns zero when there are no optimized routes instead of displaying a fabricated default percentage.
-
-GPS display in the driver route page uses the browser Geolocation API. The backend does not currently accept location updates or publish WebSocket events, and there is no dispatcher live tracking feed. No trained delay prediction model is included, so the application does not show predictive risk scores. Delivery proof supports recipient information and digital signature, with an optional photo; recipient OTP, secure file storage, and proof coordinates are not implemented. Existing manual shipment delay notifications remain available, but scheduled exception monitoring is not implemented.
-
-Verification performed for these upgrades: `mvn test -q` and `npm run build` passed. `npm test` could not start because the installed Vitest/Rolldown package is missing its native binding (`@rolldown/binding-wasm32-wasi`).

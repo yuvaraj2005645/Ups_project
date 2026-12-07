@@ -5,6 +5,7 @@ import com.fleetops.service.ReportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/reports")
+@PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
 @RequiredArgsConstructor
 public class ReportController {
 
@@ -26,6 +28,18 @@ public class ReportController {
     ) {
         ShipmentReportResponse report = reportService.getShipmentReport(from, to);
         return ResponseEntity.ok(ApiResponse.ok(report));
+    }
+
+    @GetMapping(value = "/shipments/export", produces = "text/csv")
+    public ResponseEntity<byte[]> exportShipmentsCsv(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        byte[] csv = reportService.exportShipmentsCsv(from, to).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"shipments-report.csv\"")
+                .contentType(org.springframework.http.MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(csv);
     }
 
     @GetMapping("/vehicles")

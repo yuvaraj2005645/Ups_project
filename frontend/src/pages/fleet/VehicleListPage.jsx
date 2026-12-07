@@ -9,9 +9,13 @@ import { FilterDropdown } from "../../components/FilterDropdown";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
+
 export const VehicleListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -108,42 +112,42 @@ export const VehicleListPage = () => {
       header: "Actions",
       render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
         onClick={() => navigate(`/fleet/${row.id}`)}
-        className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Details"
-      ><Eye className="w-4 h-4" /></button><button
+      ><Eye className="w-4 h-4" /></button>{isAdmin && <><button
         onClick={() => navigate(`/fleet/${row.id}/edit`)}
-        className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
         title="Edit Asset"
       ><Edit className="w-4 h-4" /></button><button
         onClick={() => setDeleteTargetId(row.id)}
-        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Vehicle"
-      ><Trash2 className="w-4 h-4" /></button></div>
+      ><Trash2 className="w-4 h-4" /></button></>}</div>
     }
   ];
   return <div className="space-y-6">{
     /* Top Header */
   }<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Fleet Asset Directory</h2><p className="text-xs text-slate-500 mt-0.5">
             Monitor truck capacities, fuel profiles, service status, and dispatch assignments.
-          </p></div><div className="flex items-center space-x-2.5"><button
+          </p></div><div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto"><button
     onClick={() => navigate("/fleet/allocation")}
-    className="inline-flex items-center px-3.5 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold rounded-xl transition-all"
-  ><Cpu className="w-4 h-4 mr-1.5 text-indigo-600" />
+    className="inline-flex items-center px-3.5 py-2.5 min-h-[40px] bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold rounded-xl transition-all"
+  ><Cpu className="w-4 h-4 mr-1.5 text-indigo-600 shrink-0" />
             Capacity Allocation Engine
-          </button><button
+          </button>{isAdmin && <button
     onClick={() => navigate("/fleet/new")}
-    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all"
-  ><Plus className="w-4 h-4 mr-1.5" />
+    className="inline-flex items-center px-4 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all"
+  ><Plus className="w-4 h-4 mr-1.5 shrink-0" />
             Add Vehicle
-          </button></div></div>{
+          </button>}</div></div>{
     /* 4 Summary Stat Cards */
-  }<div className="grid grid-cols-2 sm:grid-cols-4 gap-4"><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-blue-50 text-primary"><Truck className="w-5 h-5" /></div><div><p className="text-lg font-bold text-slate-900">{totalCount}</p><p className="text-xs text-slate-400">Total Fleet</p></div></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600"><CheckCircle2 className="w-5 h-5" /></div><div><p className="text-lg font-bold text-slate-900">{availableCount}</p><p className="text-xs text-slate-400">Available</p></div></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-amber-50 text-amber-600"><Clock className="w-5 h-5" /></div><div><p className="text-lg font-bold text-slate-900">{inTransitCount}</p><p className="text-xs text-slate-400">In Transit</p></div></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-rose-50 text-rose-600"><Wrench className="w-5 h-5" /></div><div><p className="text-lg font-bold text-slate-900">{maintenanceCount}</p><p className="text-xs text-slate-400">Maintenance</p></div></div></div>{
+  }<div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4"><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-blue-50 text-primary shrink-0"><Truck className="w-5 h-5" /></div><div className="min-w-0"><p className="text-lg font-bold text-slate-900">{totalCount}</p><p className="text-xs text-slate-400 truncate">Total Fleet</p></div></div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0"><CheckCircle2 className="w-5 h-5" /></div><div className="min-w-0"><p className="text-lg font-bold text-slate-900">{availableCount}</p><p className="text-xs text-slate-400 truncate">Available</p></div></div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-amber-50 text-amber-600 shrink-0"><Clock className="w-5 h-5" /></div><div className="min-w-0"><p className="text-lg font-bold text-slate-900">{inTransitCount}</p><p className="text-xs text-slate-400 truncate">In Transit</p></div></div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3"><div className="p-2.5 rounded-lg bg-rose-50 text-rose-600 shrink-0"><Wrench className="w-5 h-5" /></div><div className="min-w-0"><p className="text-lg font-bold text-slate-900">{maintenanceCount}</p><p className="text-xs text-slate-400 truncate">Maintenance</p></div></div></div>{
     /* Filters and Search */
-  }<div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+  }<div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by registration, model, manufacturer..."
-    className="w-full md:w-80"
+    className="w-full lg:w-80"
   /><div className="flex flex-wrap items-center gap-2.5"><FilterDropdown
     value={statusFilter}
     onChange={setStatusFilter}

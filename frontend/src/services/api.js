@@ -1,14 +1,36 @@
 import axios from "axios";
+
+const getStoredToken = () =>
+  localStorage.getItem("fleetops_token") || sessionStorage.getItem("fleetops_token");
+
+const clearStoredSession = () => {
+  localStorage.removeItem("fleetops_token");
+  localStorage.removeItem("fleetops_user");
+  sessionStorage.removeItem("fleetops_token");
+  sessionStorage.removeItem("fleetops_user");
+};
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:8080/api",
+  timeout: 30000,
   headers: {
     "Content-Type": "application/json"
   }
 });
+
+const PUBLIC_AUTH_PATHS = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/accept-invitation",
+  "/unauthorized",
+];
+
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("fleetops_token");
-    if (token && config.headers) {
+    const token = getStoredToken();
+    if (token && token !== "null" && token !== "undefined" && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -17,17 +39,19 @@ api.interceptors.request.use(
     return Promise.reject(error);
   }
 );
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem("fleetops_token");
-      localStorage.removeItem("fleetops_user");
-      if (window.location.pathname !== "/login") {
+      clearStoredSession();
+      const pathname = window.location.pathname;
+      if (!PUBLIC_AUTH_PATHS.some((p) => pathname.startsWith(p))) {
         window.location.href = "/login";
       }
     }
     return Promise.reject(error);
   }
 );
+
 export default api;

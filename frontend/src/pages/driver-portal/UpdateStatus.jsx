@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  FileCheck,
   MapPin,
   Package,
   Phone,
@@ -14,13 +15,15 @@ import {
   Truck,
   User,
   Weight,
+  AlertTriangle
 } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useToast } from "../../components/Toast";
-import { customerService } from "../../services/customerService";
 import { driverService } from "../../services/driverService";
 import { shipmentService } from "../../services/shipmentService";
 import { vehicleService } from "../../services/vehicleService";
+import { DeliveryExceptionModal } from "../../components/ai/DeliveryExceptionModal";
+import { emitOpsSync, subscribeOpsSync } from "../../utils/opsSync";
 import {
   formatDate,
   formatDateTime,
@@ -104,13 +107,15 @@ function SummaryCard({ label, value, icon: Icon, tone }) {
 }
 
 export const UpdateStatus = () => {
+  const [searchParams] = useSearchParams();
+  const requestedShipmentId = searchParams.get("shipmentId") || "";
   const { success, error } = useToast();
   const [shipments, setShipments] = useState([]);
   const [customers, setCustomers] = useState({});
   const [vehicles, setVehicles] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(requestedShipmentId);
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
@@ -119,47 +124,68 @@ export const UpdateStatus = () => {
   const [newStatus, setNewStatus] = useState("");
   const [remarks, setRemarks] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [exceptionModalOpen, setExceptionModalOpen] = useState(false);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     try {
-      const driver = await driverService.getMe();
-      if (!driver?.id) throw new Error("The driver profile response is missing an ID.");
-
-      const assigned = await driverService.getDriverShipments(driver.id);
+      const assigned = await driverService.getMyShipments();
       if (!Array.isArray(assigned)) throw new Error("The shipment API returned an invalid response.");
 
-      const customerIds = [...new Set(assigned.map((shipment) => shipment.customerId).filter(Boolean))];
-      const vehicleIds = [...new Set(assigned.map((shipment) => shipment.vehicleId).filter(Boolean))];
-      const [customerRecords, vehicleRecords] = await Promise.all([
-        Promise.all(customerIds.map((id) => customerService.getById(id))),
-        Promise.all(vehicleIds.map((id) => vehicleService.getById(id))),
-      ]);
+      const enrichedCustomers = {};
+      assigned.forEach((s) => {
+        if (s.customerId) {
+          enrichedCustomers[s.customerId] = {
+            id: s.customerId,
+            name: s.customerName,
+            phone: s.customerPhone,
+          };
+        }
+      });
 
-      if (customerRecords.some((customer) => !customer?.id) || vehicleRecords.some((vehicle) => !vehicle?.id)) {
-        throw new Error("A customer or vehicle detail response was incomplete.");
-      }
+      const vehicleIds = [...new Set(assigned.map((shipment) => shipment.vehicleId).filter(Boolean))];
+      const vehicleRecords = vehicleIds.length > 0
+        ? await Promise.all(vehicleIds.map((id) => vehicleService.getById(id).catch(() => null)))
+        : [];
 
       setShipments(assigned);
-      setCustomers(Object.fromEntries(customerRecords.map((customer) => [customer.id, customer])));
-      setVehicles(Object.fromEntries(vehicleRecords.map((vehicle) => [vehicle.id, vehicle])));
-      setSelectedId((previous) => (
-        previous && assigned.some((shipment) => shipment.id === previous)
+      setCustomers(enrichedCustomers);
+      setVehicles(Object.fromEntries(vehicleRecords.filter(Boolean).map((vehicle) => [vehicle.id, vehicle])));
+      setSelectedId((previous) => {
+        if (requestedShipmentId && assigned.some((s) => s.id === requestedShipmentId)) {
+          return previous && assigned.some((s) => s.id === previous) ? previous : requestedShipmentId;
+        }
+        return previous && assigned.some((shipment) => shipment.id === previous)
           ? previous
-          : assigned.find((shipment) => getDriverAllowedTransitions(shipment.status).length > 0)?.id || ""
-      ));
+          : assigned.find((shipment) => getDriverAllowedTransitions(shipment.status).length > 0)?.id || "";
+      });
     } catch (err) {
-      const message = getErrorMessage(err, "Could not load your assigned shipments. Check your connection and retry.");
-      setLoadError(message);
-      error("Unable to load shipments", message);
+      if (!silent) {
+        const message = getErrorMessage(err, "Could not load your assigned shipments. Check your connection and retry.");
+        setLoadError(message);
+        error("Unable to load shipments", message);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [error]);
+  }, [error, requestedShipmentId]);
+
+  useEffect(() => {
+    if (requestedShipmentId && shipments.some((s) => s.id === requestedShipmentId)) {
+      setSelectedId(requestedShipmentId);
+    }
+  }, [requestedShipmentId, shipments]);
 
   useEffect(() => {
     fetchData();
+    const unsub = subscribeOpsSync(() => {
+      fetchData({ silent: true });
+      setDetailRefresh((v) => v + 1);
+    }, null, "/driver/stream");
+    return () => unsub();
   }, [fetchData]);
 
   useEffect(() => {
@@ -208,7 +234,12 @@ export const UpdateStatus = () => {
     () => shipments.filter((shipment) => getDriverAllowedTransitions(shipment.status).length > 0),
     [shipments]
   );
-  const allowedNext = selected ? getDriverAllowedTransitions(selected.status) : [];
+  const selectedListEntry = shipments.find((s) => s.id === selectedId) || null;
+  const allowedNext = useMemo(() => {
+    if (!selected) return [];
+    // Drivers complete DELIVERED via Proof of Delivery (e-POD) workflow rather than raw status PATCH
+    return getDriverAllowedTransitions(selected.status).filter((status) => status !== "DELIVERED");
+  }, [selected]);
   const inTransit = shipments.filter((shipment) => shipment.status === "IN_TRANSIT").length;
   const outForDelivery = shipments.filter((shipment) => shipment.status === "OUT_FOR_DELIVERY").length;
   const completed = shipments.filter((shipment) => shipment.status === "DELIVERED").length;
@@ -224,8 +255,9 @@ export const UpdateStatus = () => {
     setSubmitting(true);
     try {
       await shipmentService.updateStatus(selected.id, newStatus, remarks.trim() || undefined);
+      emitOpsSync("shipment", { id: selected.id, status: newStatus });
       success("Status updated", `Shipment ${selected.id} is now ${formatStatus(newStatus)}.`);
-      await fetchData();
+      await fetchData({ silent: true });
       setDetailRefresh((value) => value + 1);
     } catch (err) {
       error("Status update failed", getErrorMessage(err, "The shipment status could not be updated."));
@@ -259,9 +291,23 @@ export const UpdateStatus = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <PageHeader />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader />
+        {selected && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setExceptionModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 min-h-[40px] text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-600 transition-colors"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Report Exception
+            </button>
+          </div>
+        )}
+      </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard label="Active Shipments" value={activeCount} icon={Package} tone="bg-blue-50 text-blue-600" />
         <SummaryCard label="In Transit" value={inTransit} icon={Truck} tone="bg-amber-50 text-amber-600" />
         <SummaryCard label="Out for Delivery" value={outForDelivery} icon={MapPin} tone="bg-orange-50 text-orange-600" />
@@ -327,13 +373,13 @@ export const UpdateStatus = () => {
       {selected && (
         <div className="grid gap-6 lg:grid-cols-5">
           <div className="space-y-5 lg:col-span-3">
-            <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Shipment Details</p>
-                  <h3 className="mt-1 font-mono text-lg font-bold text-slate-900">{selected.id}</h3>
+                  <h3 className="mt-1 font-mono text-base sm:text-lg font-bold text-slate-900 break-all">{selected.id}</h3>
                 </div>
-                <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${getStatusColor(selected.status)}`}>{formatStatus(selected.status)}</span>
+                <span className={`rounded-lg px-2.5 py-1 text-xs font-bold shrink-0 ${getStatusColor(selected.status)}`}>{formatStatus(selected.status)}</span>
               </div>
               <div className="grid gap-4 text-xs sm:grid-cols-2">
                 <Info icon={User} label="Customer" value={selected.customerName || customers[selected.customerId]?.name} />
@@ -348,12 +394,28 @@ export const UpdateStatus = () => {
               </div>
             </section>
 
-            <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-900">Update Status</h3>
+            <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Update Status</h3>
+                {selected.status === "OUT_FOR_DELIVERY" && (
+                  <Link
+                    to={selectedListEntry?.deliveryId ? `/driver/pod/${encodeURIComponent(selectedListEntry.deliveryId)}` : "/driver/pod"}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                  >
+                    <FileCheck className="h-3.5 w-3.5" />
+                    Complete Proof of Delivery (e-POD)
+                  </Link>
+                )}
+              </div>
+              {selected.status === "OUT_FOR_DELIVERY" && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                  To mark this shipment as <strong>Delivered</strong>, capture the recipient&apos;s signature in Proof of Delivery. You can also record a delay or failed delivery below if needed.
+                </div>
+              )}
               {allowedNext.length === 0 ? (
                 <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
                   <AlertCircle className="h-4 w-4 shrink-0 text-slate-400" />
-                  No further status transitions are allowed from {formatStatus(selected.status)}.
+                  No further direct status transitions are allowed from {formatStatus(selected.status)}.
                 </div>
               ) : (
                 <>
@@ -366,18 +428,18 @@ export const UpdateStatus = () => {
                       </select>
                       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     </div>
-                    {newStatus && <p className="mt-2 flex items-center gap-2 text-xs text-slate-500"><span className={`rounded px-2 py-1 font-semibold ${getStatusColor(selected.status)}`}>{formatStatus(selected.status)}</span><ArrowRight className="h-3.5 w-3.5" /><span className={`rounded px-2 py-1 font-semibold ${getStatusColor(newStatus)}`}>{formatStatus(newStatus)}</span></p>}
+                    {newStatus && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className={`rounded px-2 py-1 font-semibold ${getStatusColor(selected.status)}`}>{formatStatus(selected.status)}</span><ArrowRight className="h-3.5 w-3.5 shrink-0" /><span className={`rounded px-2 py-1 font-semibold ${getStatusColor(newStatus)}`}>{formatStatus(newStatus)}</span></p>}
                   </div>
                   <div>
                     <label htmlFor="shipment-remarks" className="mb-1.5 block text-xs font-semibold text-slate-700">Delivery Remarks</label>
                     <textarea id="shipment-remarks" rows={3} value={remarks} onChange={(event) => setRemarks(event.target.value)} maxLength={500} placeholder="Add delivery or exception details" className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
                   </div>
                   <div className="flex flex-wrap gap-3">
-                    <button type="submit" disabled={submitting || !newStatus} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="submit" disabled={submitting || !newStatus} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 min-h-[40px] text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
                       {submitting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                       {submitting ? "Updating..." : "Update Status"}
                     </button>
-                    <button type="button" disabled={submitting} onClick={() => { setNewStatus(""); setRemarks(""); }} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+                    <button type="button" disabled={submitting} onClick={() => { setNewStatus(""); setRemarks(""); }} className="rounded-xl border border-slate-200 px-4 py-2.5 min-h-[40px] text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
                   </div>
                 </>
               )}
@@ -386,9 +448,9 @@ export const UpdateStatus = () => {
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
             <div className="border-b border-slate-100 p-4">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Clock className="h-4 w-4" /> Shipment History</h3>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Clock className="h-4 w-4 shrink-0" /> Shipment History</h3>
             </div>
-            <div className="max-h-[650px] overflow-y-auto p-4">
+            <div className="max-h-96 lg:max-h-[650px] overflow-y-auto p-4">
               {detailsLoading ? (
                 <div className="py-8 text-center text-sm text-slate-500">Loading shipment details and history...</div>
               ) : historyError ? (
@@ -415,6 +477,15 @@ export const UpdateStatus = () => {
           </section>
         </div>
       )}
+      <DeliveryExceptionModal
+        isOpen={exceptionModalOpen}
+        onClose={() => setExceptionModalOpen(false)}
+        shipmentId={selected?.id}
+        onExceptionLogged={async () => {
+          await fetchData();
+          setDetailRefresh((v) => v + 1);
+        }}
+      />
     </div>
   );
 };

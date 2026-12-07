@@ -12,4 +12,8 @@ import lombok.NoArgsConstructor;
 public class LoginResponse {
     private String token;
     private UserDTO user;
+    private boolean twoFactorRequired;
+    private String twoFactorMethod;
+    private String message;
+    private String sessionId;
 }

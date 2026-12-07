@@ -19,4 +19,9 @@ public class RouteOptimizationResponse {
     private double distanceSavedKm;
     private int timeSavedMin;
     private double improvement;
+    private int estimatedDrivingMin;
+    private int estimatedServiceMin;
+    private int totalOperationalMin;
+    private String algorithm;
+    private boolean constraintsPreserved;
 }

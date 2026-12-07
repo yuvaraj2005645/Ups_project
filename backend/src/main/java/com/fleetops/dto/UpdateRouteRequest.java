@@ -17,7 +17,16 @@ public class UpdateRouteRequest {
     private String name;
     private String warehouseId;
     private String originName;
+    private String originAddress;
+    private Double originLat;
+    private Double originLng;
+    private String destinationAddress;
+    private Double destinationLat;
+    private Double destinationLng;
+    private Double totalDistanceKm;
+    private Integer estimatedDurationMin;
     private List<StopRequest> stops;
+    private List<StopRequest> waypoints;
     private RouteStatus status;
     private String driverId;
     private String vehicleId;

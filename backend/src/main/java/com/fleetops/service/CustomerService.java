@@ -5,31 +5,60 @@ import com.fleetops.dto.UpdateCustomerRequest;
 import com.fleetops.exception.ResourceNotFoundException;
 import com.fleetops.model.Customer;
 import com.fleetops.model.CustomerType;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.model.Shipment;
+import com.fleetops.model.ShipmentStatus;
+import com.fleetops.repository.CustomerRepository;
+import com.fleetops.repository.ShipmentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class CustomerService {
 
-    private final InMemoryDataStore dataStore;
+    private final CustomerRepository repository;
+
+    @Autowired(required = false)
+    private ShipmentRepository shipmentRepository;
 
     public List<Customer> getAll() {
-        return dataStore.findAllCustomers();
+        List<Customer> list = repository.findAll();
+        if (shipmentRepository == null || list.isEmpty()) {
+            return list;
+        }
+        Map<String, List<Shipment>> byCustomer = shipmentRepository.findAll().stream()
+                .filter(s -> s.getCustomerId() != null)
+                .collect(Collectors.groupingBy(Shipment::getCustomerId));
+        for (Customer c : list) {
+            List<Shipment> custShipments = byCustomer.getOrDefault(c.getId(), List.of());
+            c.setShipmentsCount(custShipments.size());
+            c.setCompletedShipments(custShipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count());
+        }
+        return list;
     }
 
     public Customer getById(String id) {
-        return dataStore.findCustomerById(id)
+        Customer customer = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found with ID: " + id));
+        if (shipmentRepository != null) {
+            List<Shipment> custShipments = shipmentRepository.findByCustomerId(id);
+            customer.setShipmentsCount(custShipments.size());
+            customer.setCompletedShipments(custShipments.stream().filter(s -> s.getStatus() == ShipmentStatus.DELIVERED).count());
+        }
+        return customer;
     }
 
     public Customer create(CreateCustomerRequest request) {
         Customer customer = Customer.builder()
-                .id(dataStore.generateCustomerId())
+                .id("CU-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .name(request.getName())
                 .email(request.getEmail())
                 .phone(request.getPhone())
@@ -41,7 +70,7 @@ public class CustomerService {
                 .registeredAt(LocalDateTime.now())
                 .active(true)
                 .build();
-        return dataStore.saveCustomer(customer);
+        return repository.save(customer);
     }
 
     public Customer update(String id, UpdateCustomerRequest request) {
@@ -57,12 +86,11 @@ public class CustomerService {
         if (request.getType() != null) customer.setType(request.getType());
         if (request.getActive() != null) customer.setActive(request.getActive());
 
-        return dataStore.saveCustomer(customer);
+        return repository.save(customer);
     }
 
     public void delete(String id) {
-        if (!dataStore.deleteCustomer(id)) {
-            throw new ResourceNotFoundException("Customer not found with ID: " + id);
-        }
+        if (!repository.existsById(id)) throw new ResourceNotFoundException("Customer not found with ID: " + id);
+        repository.deleteById(id);
     }
 }

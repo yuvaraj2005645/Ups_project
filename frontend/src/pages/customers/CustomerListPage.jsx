@@ -8,9 +8,12 @@ import { FilterDropdown } from "../../components/FilterDropdown";
 import { Modal } from "../../components/Modal";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { useToast } from "../../components/Toast";
+import { useAuth } from "../../contexts/AuthContext";
 export const CustomerListPage = () => {
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole("ADMIN");
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -20,13 +23,13 @@ export const CustomerListPage = () => {
   const [editId, setEditId] = useState(null);
   const [formData, setFormData] = useState({
     name: "",
-    companyName: "",
+    type: "BUSINESS",
     email: "",
     phone: "",
     address: "",
     city: "",
     state: "",
-    postalCode: ""
+    pincode: ""
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
@@ -54,13 +57,13 @@ export const CustomerListPage = () => {
     setEditId(null);
     setFormData({
       name: "",
-      companyName: "",
+      type: "BUSINESS",
       email: "",
       phone: "",
       address: "",
       city: "Chennai",
       state: "Tamil Nadu",
-      postalCode: ""
+      pincode: ""
     });
     setIsModalOpen(true);
   };
@@ -69,13 +72,13 @@ export const CustomerListPage = () => {
     setEditId(c.id);
     setFormData({
       name: c.name,
-      companyName: c.companyName || "",
+      type: c.type || "BUSINESS",
       email: c.email,
       phone: c.phone,
       address: c.address,
       city: c.city,
       state: c.state,
-      postalCode: c.postalCode || ""
+      pincode: c.pincode || ""
     });
     setIsModalOpen(true);
   };
@@ -116,9 +119,9 @@ export const CustomerListPage = () => {
   const columns = [
     {
       key: "name",
-      header: "Customer & Enterprise",
+      header: "Customer & Segment",
       sortable: true,
-      render: (row) => <div><span className="font-semibold text-slate-900 text-xs">{row.name}</span><span className="block text-[11px] text-slate-400">{row.companyName || "Private Individual"}</span></div>
+      render: (row) => <div><span className="font-semibold text-slate-900 text-xs">{row.name}</span><span className="block text-[11px] text-slate-400">{row.type || "BUSINESS"} &bull; {row.email?.split("@")[1] || "Enterprise"}</span></div>
     },
     {
       key: "email",
@@ -133,48 +136,46 @@ export const CustomerListPage = () => {
     },
     {
       key: "shipmentsCount",
-      header: "Shipments",
+      header: "Total Shipments",
       sortable: true,
-      render: (row) => <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded">{row.shipmentsCount || 0} orders
-        </span>
+      render: (row) => <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded">{row.shipmentsCount || 0} orders</span>
     },
     {
-      key: "totalSpent",
-      header: "Total Spend",
+      key: "completedShipments",
+      header: "Completed",
       sortable: true,
-      render: (row) => <span className="text-xs font-bold text-emerald-700 font-mono">
-          ₹{(row.totalSpent || 0).toLocaleString()}</span>
+      render: (row) => <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">{row.completedShipments || 0} delivered</span>
     },
     {
       key: "actions",
       header: "Actions",
       render: (row) => <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}><button
         onClick={() => navigate(`/customers/${row.id}`)}
-        className="p-1.5 text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors"
         title="View Profile"
       ><Eye className="w-4 h-4" /></button><button
         onClick={() => openEditModal(row)}
-        className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
         title="Edit Customer"
-      ><Edit className="w-4 h-4" /></button><button
+      ><Edit className="w-4 h-4" /></button>{isAdmin && <button
         onClick={() => setDeleteTargetId(row.id)}
-        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
         title="Delete Customer"
-      ><Trash2 className="w-4 h-4" /></button></div>
+      ><Trash2 className="w-4 h-4" /></button>}</div>
     }
   ];
   return <div className="space-y-6"><div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Customer Accounts</h2><p className="text-xs text-slate-500 mt-0.5">
             Manage enterprise shippers, commercial clients, billing histories, and consignment logs.
           </p></div><button
     onClick={openCreateModal}
-    className="inline-flex items-center px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
+    className="inline-flex items-center px-4 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
   ><Plus className="w-4 h-4 mr-1.5" />
           Add Customer
-        </button></div><div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3"><SearchBar
+        </button></div><div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"><SearchBar
     value={search}
     onChange={setSearch}
     placeholder="Search by customer name, company, email..."
-    className="w-full md:w-80"
+    className="w-full lg:w-80"
   /><FilterDropdown
     value={cityFilter}
     onChange={setCityFilter}
@@ -199,13 +200,12 @@ export const CustomerListPage = () => {
     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
   /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">
-                Company / Organization
-              </label><input
-    type="text"
-    value={formData.companyName}
-    onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+                Account Tier
+              </label><select
+    value={formData.type}
+    onChange={(e) => setFormData({ ...formData, type: e.target.value })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Email</label><input
+  ><option value="INDIVIDUAL">Individual</option><option value="BUSINESS">Business</option><option value="ENTERPRISE">Enterprise</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Email</label><input
     type="email"
     required
     value={formData.email}
@@ -235,16 +235,22 @@ export const CustomerListPage = () => {
     value={formData.state}
     onChange={(e) => setFormData({ ...formData, state: e.target.value })}
     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-  /></div></div><div className="flex justify-end space-x-2.5 pt-4 border-t border-slate-100"><button
+  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1">Pincode</label><input
+    type="text"
+    value={formData.pincode}
+    onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+    placeholder="e.g. 600001"
+    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+  /></div></div><div className="flex flex-wrap justify-end gap-2.5 pt-4 border-t border-slate-100"><button
     type="button"
     onClick={() => setIsModalOpen(false)}
-    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
+    className="px-4 py-2.5 min-h-[40px] border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
   >
               Cancel
             </button><button
     type="submit"
     disabled={isSubmitting}
-    className="px-5 py-2 bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold shadow-sm disabled:opacity-50"
+    className="px-5 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold shadow-sm disabled:opacity-50"
   >{isSubmitting ? "Saving..." : isEditing ? "Save Changes" : "Create Account"}</button></div></form></Modal><ConfirmModal
     isOpen={!!deleteTargetId}
     onClose={() => setDeleteTargetId(null)}

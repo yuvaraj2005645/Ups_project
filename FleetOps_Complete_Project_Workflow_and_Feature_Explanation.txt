@@ -1,0 +1,1198 @@
+================================================================================
+       FLEETOPS — DELIVERY ROUTE AND VEHICLE CAPACITY MANAGEMENT PLATFORM
+         COMPLETE PROJECT WORKFLOW AND FEATURE EXPLANATION DOCUMENT
+================================================================================
+
+Project Name     : Delivery Route and Vehicle Capacity Management Platform
+                   (FleetOps)
+Tech Stack       : React 18 (JavaScript JSX) + Tailwind CSS + Vite + Leaflet +
+                   Recharts | Java 21 + Spring Boot 3.5.16 + Spring Security
+                   (JWT) + Spring Data JPA | Neon PostgreSQL + Flyway
+AI Integration   : Google Gemini API (gemini-2.5-flash) with safe heuristic
+                   fallbacks when no API key is configured
+Email Service    : Gmail SMTP (Jakarta Mail) with asynchronous welcome & OTP
+                   HTML templates
+Audience         : Project Developers, College Guides, External Reviewers,
+                   Viva Examiners, and First-Time Readers
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+
+  SECTION 1: PROJECT INTRODUCTION
+    1.1 What is FleetOps?
+    1.2 What Problem Does the Project Solve?
+    1.3 Why is This System Needed?
+    1.4 Main Objective of FleetOps
+    1.5 How Does the Platform Work?
+    1.6 Major Benefits
+    1.7 The Three Types of Users (Admin, Dispatcher, Driver)
+    1.8 How the Three User Roles Interact With One Another
+
+  SECTION 2: COMPLETE SYSTEM ARCHITECTURE
+    2.1 High-Level Architecture Diagram
+    2.2 Frontend Layer (React JSX, Vite, Tailwind, Leaflet, Recharts)
+    2.3 Backend Layer (Java 21, Spring Boot, REST APIs, Layered Services)
+    2.4 Database Layer (Neon PostgreSQL, Spring Data JPA, Flyway V1-V5)
+    2.5 Database Schema and Core Relationships (All 15 Tables)
+    2.6 Authentication, Password Reset (OTP), and Email System
+    2.7 Authorization and Role-Based Access Control (RBAC)
+    2.8 AI Services Architecture (Admin AI, Dispatcher AI, Driver AI)
+    2.9 Complete Request-Response Data Flow
+    2.10 Practical Walkthrough: Route Creation by Dispatcher -> Driver Retrieval
+
+  SECTION 3: THREE USER ROLES AND THEIR RESPONSIBILITIES
+    3.A ADMIN ROLE — Responsibilities & Complete Feature Breakdown
+    3.B DISPATCHER ROLE — Responsibilities & Complete Feature Breakdown
+        (Includes Detailed Chennai - Vellore - Hosur - Bengaluru Walkthrough)
+    3.C DRIVER ROLE — Responsibilities & Complete Feature Breakdown
+        (Includes Detailed Driver D-01 & Route R-101 End-to-End Walkthrough)
+
+  SECTION 4: COMPLETE END-TO-END PROJECT WORKFLOW (STEP 1 TO STEP 16)
+    - Full Lifecycle Diagram
+    - Step-by-Step Lifecycle Execution (Step 1 through Step 16)
+    - Cross-Role Synchronization & Post-Delivery Updates
+
+================================================================================
+SECTION 1: PROJECT INTRODUCTION
+================================================================================
+
+1.1 WHAT IS FLEETOPS?
+---------------------
+FleetOps ("Delivery Route and Vehicle Capacity Management Platform") is an
+enterprise full-stack logistics web application designed to manage shipments,
+delivery vehicles, vehicle load capacities, drivers, warehouses, customers,
+delivery routes, and final proof of delivery (POD) from a single centralized
+system.
+
+In simple words:
+When a company needs to deliver packages from warehouses to customers using
+trucks or vans, somebody has to decide:
+  - Which customer needs which package?
+  - Which truck/van has enough weight and volume capacity to carry those
+    packages without overloading?
+  - Which route should the driver follow to save distance and time?
+  - Which driver is available and qualified to drive that route?
+  - Did the package actually reach the customer safely with a signature/photo?
+
+FleetOps digitalizes and connects all of these steps in real time across three
+dedicated user portals: Admin, Dispatcher, and Driver.
+
+
+1.2 WHAT PROBLEM DOES THE PROJECT SOLVE?
+----------------------------------------
+In traditional or disconnected logistics operations, companies often suffer
+from major operational problems:
+  1. Manual Spreadsheets & Phone Calls: Dispatchers plan routes on paper or
+     Excel and send driver instructions over phone/WhatsApp, leading to missed
+     deliveries and human errors.
+  2. Vehicle Overloading & Under-Utilization: Vehicles are either overloaded
+     beyond safe weight (kg) or volume (m3) limits, or half-empty trucks travel
+     long distances unnecessarily.
+  3. Poor Route Sequencing: Drivers visit delivery points in random order
+     instead of an optimized sequence, wasting fuel and delivery hours.
+  4. Disconnected Driver Visibility: Drivers do not have a dedicated, live
+     view of their assigned routes, stops, vehicle details, or delivery proof
+     capture tools.
+  5. Lack of Real-Time Tracking & Accountability: Dispatchers and Admins do
+     not immediately know when a driver starts a route, arrives at a stop,
+     faces an exception (e.g., customer unavailable), or completes delivery.
+  6. Data Leakage / Security Gaps: Without proper role isolation, drivers or
+     staff could see shipments or customer records belonging to others.
+
+
+1.3 WHY IS THIS SYSTEM NEEDED?
+------------------------------
+Modern delivery networks handle strict delivery deadlines, strict vehicle weight
+and volume limits, multi-stop routes across cities, and digital accountability
+requirements. A unified platform is needed so that:
+  - Every shipment is tracked across its entire lifecycle (PENDING -> ASSIGNED
+    -> IN_TRANSIT -> OUT_FOR_DELIVERY -> DELIVERED / FAILED / RETURNED).
+  - Vehicle capacity (kg and m3) is mathematically checked BEFORE a route or
+    shipment is confirmed.
+  - Every role sees ONLY the tools and data they are permitted to use.
+  - Every important action is logged for auditing, notifications, and analytics.
+
+
+1.4 MAIN OBJECTIVE OF FLEETOPS
+------------------------------
+The main objectives of FleetOps are:
+  1. Centralize logistics operations (Customers, Warehouses, Vehicles, Drivers,
+     Shipments, Routes, and Deliveries) in a persistent cloud PostgreSQL
+     database.
+  2. Enforce accurate vehicle capacity management (checking maxWeightKg and
+     maxVolumeM3 before allocation).
+  3. Optimize multi-stop delivery routes using Nearest-Neighbor + Haversine
+     distance calculation to minimize travel distance and time.
+  4. Synchronize data seamlessly across Admin, Dispatcher, and Driver portals
+     so that assigning a route or updating a delivery status immediately
+     updates all related modules.
+  5. Provide role-specific AI assistance (demand forecasting, anomaly detection,
+     conflict checks, recovery recommendations, day planning, voice status
+     parsing, and smart proof-of-delivery verification).
+  6. Ensure secure JWT authentication, OTP-based password recovery via email,
+     strict role-based authorization, and complete audit logging.
+
+
+1.5 HOW DOES THE PLATFORM WORK? (BEGINNER-FRIENDLY OVERVIEW)
+------------------------------------------------------------
+Think of FleetOps like an air traffic control system for delivery trucks:
+
+  Step A (Setup by Admin):
+    The Admin sets up user accounts (Dispatchers and Drivers), registers
+    warehouses (starting hubs), adds trucks/vans with their maximum weight and
+    volume limits, and configures system access.
+
+  Step B (Planning by Dispatcher):
+    The Dispatcher receives customer orders and records them as Shipments.
+    The Dispatcher groups pending shipments, picks an available Vehicle that
+    can safely fit the cargo, assigns an available Driver, plans/optimizes the
+    multi-stop Route (origin warehouse -> stop 1 -> stop 2 -> destination),
+    and saves the assignment.
+
+  Step C (Automatic Synchronization by Backend):
+    When the Dispatcher clicks Save, the backend validates everything (driver
+    active and available, no schedule conflict, vehicle capacity not exceeded),
+    updates the database, marks the Driver and Vehicle as assigned, creates
+    Delivery manifest tasks, and sends a notification to that exact Driver.
+
+  Step D (Execution by Driver):
+    The Driver logs into the Driver Portal and immediately sees only their
+    assigned route(s), vehicle information, delivery stops, and shipments.
+    Using the portal, the driver starts the route, marks stops as Arrived /
+    Completed, updates shipment status (manually or using Voice AI), and
+    captures digital Proof of Delivery (recipient name, signature canvas, and
+    delivery photo).
+
+  Step E (Live Monitoring & Analytics):
+    As soon as the Driver updates a stop or completes a delivery, the Shipment,
+    Delivery, Vehicle load, Driver statistics, Notification inbox, and
+    Operations Dashboard charts automatically reflect the latest state for the
+    Dispatcher and Admin.
+
+
+1.6 MAJOR BENEFITS
+------------------
+  - Zero Overloaded Vehicles: Automatic weight (kg) and volume (m3) guards
+    prevent assigning shipments that exceed vehicle capacity.
+  - Real-Time Cross-Role Sync: Actions taken by Dispatchers immediately appear
+    in the assigned Driver's portal, and Driver POD submissions immediately
+    update Dispatcher/Admin screens.
+  - Strict Data Privacy & Security: JWT authentication + role-based backend
+    guards ensure Driver A can never inspect Driver B's routes or deliveries.
+  - Smarter Route Planning: Built-in Haversine TSP Nearest-Neighbor route
+    optimizer calculates distance saved and time saved across stops.
+  - Complete Audit & History Trail: Every shipment status transition is stored
+    in `shipment_history`, and system-wide actions are stored in `audit_logs`.
+  - Automated Email & Notification System: Branded Gmail SMTP emails are sent
+    automatically on registration and password-reset OTP verification, alongside
+    in-app role-targeted notifications.
+
+
+1.7 WHO ARE THE THREE TYPES OF USERS?
+-------------------------------------
+  1. ADMIN (System Administrator & Operations Executive):
+     Full control over the entire platform: user accounts, role permissions,
+     audit logs, warehouses, vehicles, drivers, customers, shipments, routes,
+     deliveries, system dashboards, and executive AI analytics.
+
+  2. DISPATCHER (Operations & Route Planner):
+     Day-to-day logistics coordinator responsible for creating shipments,
+     allocating vehicles within capacity limits, assigning drivers, planning
+     and optimizing multi-stop routes, monitoring deliveries, and handling
+     delivery exceptions/reassignments.
+
+  3. DRIVER (Field Delivery Personnel):
+     Executes assigned delivery runs using a dedicated Driver Portal. Views
+     only their assigned routes, stops, vehicle load, and shipments; updates
+     stop and delivery progress; reports delivery exceptions; and submits
+     Proof of Delivery (signature + photo).
+
+
+1.8 HOW DO THE THREE USERS INTERACT WITH ONE ANOTHER?
+-----------------------------------------------------
+  +------------+   creates accounts & master data    +----------------+
+  |   ADMIN    | ----------------------------------> |   DISPATCHER   |
+  +------------+   (users, warehouses, vehicles)     +----------------+
+        ^                                                    |
+        |                                  creates shipments |
+        | views KPIs, audit logs,          creates routes    |
+        | reports & AI anomalies           assigns vehicle   |
+        |                                  assigns driver    |
+        |                                                    v
+        |          POD, status updates & exceptions   +--------------+
+        +-------------------------------------------- |    DRIVER    |
+                   (updates shipments, deliveries,    +--------------+
+                    vehicle load & driver stats)
+
+
+================================================================================
+SECTION 2: COMPLETE SYSTEM ARCHITECTURE
+================================================================================
+
+FleetOps follows a clean, three-tier client-server web architecture:
+
+2.1 HIGH-LEVEL ARCHITECTURE DIAGRAM
+-----------------------------------
+
+  +------------------------------------------------------------------------+
+  |                        FRONTEND (Browser Client)                       |
+  |  React 18 (JSX) + Vite + Tailwind CSS + React Router v6                |
+  |  Recharts (Analytics) + Leaflet / OpenStreetMap (Interactive Maps)     |
+  |  Axios HTTP Client (baseURL: http://localhost:8080/api + JWT Header)   |
+  +------------------------------------------------------------------------+
+                                      |
+                         HTTPS / REST JSON (Bearer JWT)
+                                      |
+                                      v
+  +------------------------------------------------------------------------+
+  |                     BACKEND (Spring Boot 3.5.16, Java 21)              |
+  |                                                                        |
+  |  [Security Filter Chain] -> CorsFilter -> JwtAuthFilter -> RBAC Guards |
+  |                                                                        |
+  |  [REST Controllers (/api/*)]                                           |
+  |   Auth, Users, Drivers, DriverPortal, Vehicles, Warehouses, Customers, |
+  |   Shipments, Routes, Deliveries, Notifications, Dashboard, Reports,    |
+  |   AuditLogs, AdminAI, DispatcherAI, DriverAI                           |
+  |                                                                        |
+  |  [Business Service Layer (@Service, @Transactional)]                   |
+  |   Validation rules, capacity math, TSP route optimizer, two-way sync,  |
+  |   OTP generation, HTML email dispatch, Gemini AI integration           |
+  |                                                                        |
+  |  [Data Access Layer (Spring Data JPA Repositories)]                    |
+  +------------------------------------------------------------------------+
+            |                                 |                       |
+            | JDBC / HikariCP                 | SMTP (587 TLS)        | HTTPS
+            v                                 v                       v
+  +-------------------------+       +-------------------+   +------------------+
+  |  NEON POSTGRESQL DB     |       |  GMAIL SMTP       |   |  GOOGLE GEMINI   |
+  |  (Cloud PostgreSQL)     |       |  (OTP & Welcome   |   |  API (Optional   |
+  |  Managed by Flyway V1-V5|       |   HTML Emails)    |   |  AI Assistant)   |
+  +-------------------------+       +-------------------+   +------------------+
+
+
+2.2 FRONTEND LAYER (REACT JSX)
+------------------------------
+Located under `frontend/`:
+  - Build Tool & Runtime: Vite (`^5.2.11`), React (`18.3.1`) written strictly in
+    JavaScript `.jsx` / `.js` files (without TypeScript conversion).
+  - Styling & Icons: Tailwind CSS (`^3.4.3`), Lucide React (`^0.383.0`).
+  - Forms & Validation: `react-hook-form` + `zod` schemas (`@hookform/resolvers`).
+  - Data Visualization & Maps:
+      * `recharts` (`^2.12.7`) for Line, Bar, and Pie charts on `AdminDashboard`.
+      * `leaflet` + `react-leaflet` for interactive OpenStreetMap maps, markers,
+        and route polylines across Route Creation, Route Detail, Shipment
+        Tracking, Driver Dashboard, My Route, and Route Navigation pages.
+  - Routing & Role Layouts (`frontend/src/App.jsx`):
+      * `AuthLayout` (`/login`, `/forgot-password`, `/reset-password`)
+      * `AdminLayout` wraps routes for `["ADMIN", "DISPATCHER"]` via
+        `PrivateRoute`, hiding Admin-only pages (`User Management`, `Activity &
+        Audit`, `Settings`) when the user is a `DISPATCHER`.
+      * `DriverLayout` wraps `/driver/*` routes for `["DRIVER", "ADMIN"]`,
+        including `/driver/dashboard`, `/driver/shipments`, `/driver/route`,
+        `/driver/navigate`, `/driver/update-status`, `/driver/pod`,
+        `/driver/pod/:id`, `/driver/history`, `/driver/deliveries`,
+        `/driver/notifications`, and `/driver/profile`.
+  - State & API Communication:
+      * `AuthContext.jsx` stores the authenticated user object and JWT token in
+        `localStorage` (`fleetops_token`, `fleetops_user`) and verifies session
+        validity on startup via `GET /api/auth/me`.
+      * `services/api.js` creates a shared Axios instance (`baseURL` defaults to
+        `http://localhost:8080/api`). Its request interceptor attaches
+        `Authorization: Bearer <token>` on every API call, and its response
+        interceptor automatically logs out and redirects to `/login` on HTTP `401`.
+      * `hooks/useNotifications.js` polls `/api/notifications` every 30 seconds
+        while authenticated and updates sidebar/header unread badges.
+
+
+2.3 BACKEND LAYER (JAVA SPRING BOOT & REST APIs)
+------------------------------------------------
+Located under `backend/`:
+  - Framework: Spring Boot `3.5.16` on Java `21`, built with Maven (`pom.xml`).
+  - Core Modules:
+      * `controller/`: 17 `@RestController` classes exposing standardized JSON
+        responses wrapped in `ApiResponse<T>` (`success`, `message`, `data`,
+        `timestamp`).
+      * `service/`: Transactional business logic classes (`RouteService`,
+        `ShipmentService`, `DeliveryService`, `DriverService`, `VehicleService`,
+        `NotificationService`, `DashboardService`, `UserService`, `AuthService`,
+        `AuditLogService`, `EmailService`, `AdminAiService`,
+        `DispatcherAiService`, `DriverAiService`, etc.).
+      * `repository/`: 12 Spring Data JPA interfaces (`JpaRepository`).
+      * `model/`: JPA `@Entity` classes and domain enums.
+      * `dto/`: Typed request/response DTOs validated with Jakarta Validation
+        (`@Valid`, `@NotBlank`, `@Positive`, `@Email`, etc.).
+      * `exception/GlobalExceptionHandler`: Maps `ResourceNotFoundException` ->
+        404, `BusinessRuleException` -> 422, `BadRequestException` -> 400,
+        `AccessDeniedException` -> 403, `BadCredentialsException` -> 401, and
+        bean validation errors -> 400 with field-level details.
+      * `initializer/BootstrapAdminInitializer`: Ensures default Admin,
+        Dispatcher, and Driver accounts exist on startup and ensures the
+        default driver user has a linked record in the `drivers` table.
+
+
+2.4 DATABASE LAYER (NEON POSTGRESQL & FLYWAY)
+---------------------------------------------
+Configured in `backend/src/main/resources/application.properties`:
+  - Database: Cloud-hosted PostgreSQL on Neon (`DB_URL`, `DB_USERNAME`,
+    `DB_PASSWORD` loaded from environment / `.env`), pooled via HikariCP
+    (`maximum-pool-size=10`, `minimum-idle=2`).
+  - Hibernate / JPA: `PostgreSQLDialect`, `CamelCaseToUnderscoresNamingStrategy`,
+    `spring.jpa.open-in-view=false`.
+  - Schema Versioning (Flyway migrations under `db/migration/`):
+      * `V1__create_schema.sql`: Core relational schema (users, warehouses,
+        customers, vehicles, drivers, routes, shipments, junction/child tables,
+        deliveries, notifications).
+      * `V2__create_indexes.sql`: Performance indexes across statuses, emails,
+        driver/vehicle/route/shipment foreign keys, and timestamps.
+      * `V3__create_password_reset_verifications.sql`: OTP verification storage.
+      * `V4__create_audit_logs.sql`: System audit trail table (`audit_logs`).
+      * `V5__enhance_routes_and_relationships.sql`: Added origin/destination
+        addresses & coordinates (`origin_address`, `origin_lat`, `origin_lng`,
+        `destination_address`, `destination_lat`, `destination_lng`,
+        `updated_at`) to `routes`, backfilled `drivers.user_id` from `users`,
+        and added route/driver indexes.
+
+
+2.5 DATABASE SCHEMA AND CORE RELATIONSHIPS (ALL 15 TABLES)
+----------------------------------------------------------
+1. `users` (`id`, `name`, `email`, `password` [BCrypt], `role` [ADMIN/
+   DISPATCHER/DRIVER], `active`, `created_at`)
+     -> 1:1 linked to `drivers.user_id` for users with role `DRIVER`.
+2. `drivers` (`id`, `name`, `email`, `phone`, `address`, `city`,
+   `license_number`, `license_expiry`, `experience_years`, `status`,
+   `vehicle_id`, `user_id`, `performance_rating`, `total_deliveries`,
+   `successful_deliveries`, `created_at`)
+     -> References `users` via `user_id` and `vehicles` via `vehicle_id`.
+3. `driver_shipments` (`driver_id`, `shipment_id`)
+     -> `@ElementCollection` tracking active shipment IDs held by each driver.
+4. `vehicles` (`id`, `registration_number`, `manufacturer`, `model`, `year`,
+   `type`, `fuel_type`, `max_weight_kg`, `max_volume_m3`, `current_weight_kg`,
+   `current_volume_m3`, `status`, `driver_id`, `last_maintenance_date`,
+   `next_maintenance_date`, `created_at`)
+     -> Stores rated capacity vs live allocated load.
+5. `warehouses` (`id`, `name`, `code`, `address`, `city`, `state`, `lat`,
+   `lng`, `manager_name`, `contact_phone`, `active`)
+     -> Origin hubs used in shipment creation and route optimization.
+6. `customers` (`id`, `name`, `company`, `email`, `phone`, `address`, `city`,
+   `state`, `pincode`, `customer_type`, `active`, `created_at`)
+     -> Delivery recipients/clients linked to shipments.
+7. `routes` (`id`, `name`, `warehouse_id`, `origin_name`, `origin_address`,
+   `origin_lat`, `origin_lng`, `destination_address`, `destination_lat`,
+   `destination_lng`, `total_distance_km`, `original_distance_km`,
+   `estimated_duration_min`, `status`, `driver_id`, `vehicle_id`,
+   `scheduled_date`, `optimized`, `created_at`, `updated_at`)
+     -> Central route plan tying Warehouse, Driver, Vehicle, Stops & Shipments.
+8. `route_stops` (`route_id`, `sequence`, `address`, `city`, `lat`, `lng`,
+   `shipment_id`, `estimated_arrival`, `status`, `notes`)
+     -> Ordered stops (`@ElementCollection`) belonging to a `Route`.
+9. `route_shipments` (`route_id`, `shipment_id`)
+     -> Ordered shipment IDs (`@ElementCollection`) attached to a `Route`.
+10. `shipments` (`id`, `customer_id`, `customer_name`, `pickup_address`,
+    `pickup_lat`, `pickup_lng`, `delivery_address`, `delivery_lat`,
+    `delivery_lng`, `package_description`, `weight_kg`, `volume_m3`,
+    `quantity`, `priority`, `status`, `expected_delivery_date`, `driver_id`,
+    `vehicle_id`, `route_id`, `warehouse_id`, `created_at`, `updated_at`,
+    `created_by`, `notes`)
+11. `shipment_history` (`id`, `shipment_id`, `from_status`, `to_status`,
+    `remarks`, `updated_by`, `timestamp`)
+      -> Immutable audit timeline of every shipment status transition.
+12. `deliveries` (`id`, `shipment_id`, `driver_id`, `vehicle_id`, `route_id`,
+    `destination_address`, `destination_city`, `scheduled_date`,
+    `delivery_date`, `status`, `receiver_name`, `receiver_phone`,
+    `receiver_relationship`, `remarks`, `proof_photo_base64`,
+    `signature_base64`, `created_at`, `failure_reason`)
+      -> Execution & Proof of Delivery record per shipment/drop.
+13. `notifications` (`id`, `user_id`, `type`, `title`, `message`, `read`,
+    `related_id`, `created_at`)
+      -> Role/user-scoped real-time alerts (`ROUTE_ASSIGNED`, `ROUTE_UPDATED`,
+         `NEW_SHIPMENT`, `DELIVERY_COMPLETED`, `DELIVERY_EXCEPTION`, etc.).
+14. `password_reset_verifications` (`id`, `user_id`, `email`, `otp_hash`,
+    `expires_at`, `failed_attempts`, `verified`, `reset_token_hash`,
+    `reset_token_expires_at`, `used`, `created_at`)
+      -> Stores hashed OTPs and hashed short-lived reset tokens for resets.
+15. `audit_logs` (`id`, `user_id`, `user_name`, `user_role`, `action`,
+    `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`)
+      -> Records system-wide create, update, delete, assign, and status actions.
+
+
+2.6 AUTHENTICATION, PASSWORD RESET (OTP), AND EMAIL SYSTEM
+----------------------------------------------------------
+  - Registration & Login (`AuthController` + `AuthService` + `JwtUtil`):
+      * Passwords are hashed using `BCryptPasswordEncoder`.
+      * `POST /api/auth/login` authenticates email/password, checks `user.isActive()`,
+        and returns a signed HMAC-SHA JWT token + `UserDTO`.
+      * `POST /api/auth/register` creates a new `DISPATCHER` or `DRIVER` account
+        (public registration automatically restricts role escalation; if `DRIVER`,
+        a linked row in `drivers` is created immediately) and triggers an
+        asynchronous branded welcome email via `RegistrationEmailHelper` ->
+        `EmailService`.
+  - Forgot Password OTP Flow:
+      * `POST /api/auth/forgot-password` generates a 6-digit OTP, stores its
+        BCrypt hash in `password_reset_verifications` with expiry (default 5 min),
+        and sends an HTML security verification email via Gmail SMTP.
+      * `POST /api/auth/verify-otp` validates the OTP (with brute-force attempt
+        tracking) and issues a one-time reset token.
+      * `POST /api/auth/reset-password` validates the reset token, updates the
+        user's password, and marks the verification record used.
+  - Email System (`EmailService` & `EmailTemplateService`):
+      * Uses `jakarta.mail` over Gmail SMTP (`smtp.gmail.com:587` with STARTTLS)
+        configured through environment variables (`SPRING_MAIL_USERNAME`,
+        `SPRING_MAIL_PASSWORD`).
+      * Generates inline-styled HTML templates matching the FleetOps brand
+        palette without dead login URLs when `FLEETOPS_LOGIN_URL` is blank.
+
+
+2.7 AUTHORIZATION AND ROLE-BASED ACCESS CONTROL (RBAC)
+------------------------------------------------------
+  - Security Filter Chain (`SecurityConfig.java`):
+      * Stateless session policy (`SessionCreationPolicy.STATELESS`).
+      * Only `/api/auth/**` and `/error` are public; every other `/api/**` route
+        requires a valid JWT parsed by `JwtAuthFilter`.
+      * `@EnableMethodSecurity` enforces `@PreAuthorize` rules on controllers:
+          - `hasRole('ADMIN')`: User CRUD/role/activate/deactivate/reset, Audit
+            Logs, Warehouse write/delete, Route/Vehicle/Driver/Shipment/Customer/
+            Delivery `DELETE`, and Admin AI endpoints.
+          - `hasAnyRole('ADMIN', 'DISPATCHER')`: Creating/updating Customers,
+            Shipments, Vehicles, Drivers, Routes, Optimization, Assignment,
+            Reassignment, and Dispatcher AI endpoints.
+          - Strict Driver Identity Isolation: Drivers do NOT select or pass
+            arbitrary `driverId` values cleanly to impersonate others.
+            `DriverPortalController`, `RouteController`, `ShipmentController`,
+            `DeliveryController`, `DriverController`, `CustomerController`,
+            `NotificationService`, and `DriverAiService` resolve the driver's
+            record from the authenticated JWT (`userDetails.getUsername()` ->
+            `users` -> `drivers`), returning HTTP `403 AccessDeniedException`
+            if a driver attempts to view or modify another driver's resources,
+            list all drivers, or list all customers.
+
+
+2.8 AI SERVICES ARCHITECTURE (GEMINI + HEURISTIC FALLBACK)
+----------------------------------------------------------
+Three dedicated AI controllers/services integrate with Google Gemini
+(`fleetops.ai.provider=gemini`, `gemini-2.5-flash` via `GeminiClient`) when
+`GEMINI_API_KEY` is provided in the backend environment, and gracefully fall back
+to deterministic database-backed heuristics if AI is disabled or unreachable:
+  - `AdminAiController` (`/api/ai/admin/*`): Demand forecast, fleet utilization
+    insights, operational anomaly detection, executive report summary, and
+    natural-language operations Q&A.
+  - `DispatcherAiController` (`/api/ai/dispatcher/*`): Delivery recovery
+    recommendations + apply recovery, assignment conflict detection, shipment
+    delay risk prediction, shipment prioritization, and dispatcher workload
+    summary.
+  - `DriverAiController` (`/api/ai/driver/*`): Driver AI Day Planner, Voice
+    Delivery Update parser + human-in-the-loop confirmation (never updates status
+    before confirmation), Delivery Exception Assistant, Smart POD completeness
+    check, and Driver Safety & Fatigue Alerts.
+
+
+2.9 COMPLETE REQUEST-RESPONSE DATA FLOW
+---------------------------------------
+Every user interaction follows a predictable 6-step path:
+  1. User interacts with a React JSX page (e.g., submits a form or opens a view).
+  2. Page calls a frontend service function (`src/services/*Service.js`) which
+     calls the shared Axios client (`api.js`).
+  3. Axios automatically injects `Authorization: Bearer <JWT>` from
+     `localStorage` and sends the JSON request to `http://localhost:8080/api/...`.
+  4. Backend `JwtAuthFilter` validates the JWT signature/expiration and loads
+     `UserDetails` (verifying `user.isActive()`); Spring Security checks
+     `@PreAuthorize` role permissions.
+  5. The Controller validates the `@Valid` DTO and delegates to the `@Transactional`
+     Service, which checks business rules (ownership, availability, vehicle
+     weight/volume capacity) and executes JPA Repository reads/writes against
+     Neon PostgreSQL.
+  6. The Service records audit logs/notifications if applicable and returns the
+     entity/DTO, which the Controller wraps in `ApiResponse.ok(data)` back to
+     React to update UI state and show a toast notification.
+
+
+2.10 PRACTICAL WALKTHROUGH: DISPATCHER CREATES A ROUTE -> DRIVER RETRIEVES IT
+------------------------------------------------------------------------------
+Suppose Dispatcher `Priya Nair` creates route **"Chennai - Bengaluru Corridor"**
+and assigns Driver `Ravi Kumar` and Vehicle `TN-01-AA-1234` with Shipment `SH-101`:
+
+  1. React Frontend (`CreateRoutePage.jsx`):
+     - Dispatcher fills route name, origin (`Chennai Central Logistics Hub`),
+       destination (`Electronic City Depot`), intermediate stops (`Vellore`,
+       `Hosur`), distance/duration, selects an available Vehicle and Driver, and
+       ticks pending Shipment `SH-101`.
+     - Submitting builds the payload (`stops`, `waypoints`, `originAddress`,
+       `destinationAddress`, `driverId`, `vehicleId`, `shipmentIds`) and calls
+       `routeService.create(payload)` (`POST /api/routes`).
+  2. Spring Security (`JwtAuthFilter` + `RouteController`):
+     - Verifies the Dispatcher's JWT and confirms `hasAnyRole('ADMIN', 'DISPATCHER')`.
+  3. Validation & Persistence (`RouteService.create()`):
+     - Normalizes `stops` and `waypoints`, merges `shipmentIds`, checks that
+       the selected Driver is `AVAILABLE` (not `ON_LEAVE`/`INACTIVE` or already
+       booked on an overlapping active/same-day route), checks that the User
+       account is active, checks that the Vehicle is available and
+       `currentWeightKg + addedWeight <= maxWeightKg` (and volume within limit).
+     - Saves the `Route` row into `routes` (and `route_stops`, `route_shipments`)
+       in Neon PostgreSQL.
+  4. Two-Way Cross-Module Synchronization (`syncAssignmentsOnSave()`):
+     - Driver status changes to `ASSIGNED` (or `ON_DELIVERY` if route is
+       `ACTIVE`) and links `vehicleId` + `shipmentIds`.
+     - Vehicle status changes to `ASSIGNED` and increments `currentWeightKg` /
+       `currentVolumeM3` if the shipment wasn't already loaded.
+     - Shipment `SH-101` updates to `ASSIGNED` (`routeId`, `driverId`, `vehicleId`)
+       and writes a `shipment_history` record.
+     - Creates or updates a `Delivery` row in `deliveries` (`SCHEDULED`) for
+       that driver and shipment.
+     - Creates a `Notification` (`ROUTE_ASSIGNED`) targeted specifically to that
+       Driver's `userId` (`USR-003`) and writes an `AuditLog` entry.
+  5. Driver Retrieval (`DriverDashboard.jsx` & `MyRoute.jsx`):
+     - Driver `Ravi Kumar` logs in with `driver@fleetops.com`.
+     - `DriverDashboard` calls `GET /api/driver/dashboard` and `MyRoute` calls
+       `GET /api/driver/routes`.
+     - `DriverPortalController` extracts `driver@fleetops.com` from the JWT,
+       finds Driver `DR-xxx` via `user_id` / email, queries `routes` by
+       `driverId`, enriches with `VehicleSummary`, `ShipmentSummary`, and
+       `Delivery` manifest records, and returns them to React.
+     - Ravi sees the newly assigned route on his dashboard, map, and notification
+       bell immediately (with auto-refresh on focus and every 30 seconds).
+
+
+================================================================================
+SECTION 3: THREE USER ROLES AND THEIR RESPONSIBILITIES
+================================================================================
+
+--------------------------------------------------------------------------------
+3.A ADMIN (SYSTEM ADMINISTRATOR & OPERATIONS EXECUTIVE)
+--------------------------------------------------------------------------------
+Purpose:
+The Admin owns overall governance, security, system configuration, user lifecycle,
+facility/asset setup, and full operational oversight across all logistics workflows.
+
+Every Admin Feature in FleetOps:
+
+1. Admin Dashboard (`/dashboard`, `AdminDashboard.jsx`, `/api/dashboard/overview`)
+   - What it is: Executive control panel with 10 KPI stat cards, date-range
+     filters (`today`, `week`, `month`, `custom`), 6 live Recharts visualizations,
+     recent shipments/deliveries, delayed alerts, maintenance alerts, available
+     drivers, and embedded AI Assistant / Forecast / Utilization / Anomaly cards.
+   - Why it is needed: Gives real-time visibility into fleet health and order
+     fulfillment bottlenecks in one place.
+   - How Admin uses it: Opens `/dashboard`, switches time ranges, clicks stat cards
+     to jump into filtered lists, or opens "Ask AI Assistant" for natural-language
+     operational queries.
+   - Backend processing: `DashboardService.getOverview(range)` aggregates live
+     PostgreSQL data across shipments, vehicles, drivers, routes, and deliveries,
+     computing utilization percentages, monthly delivery counts, status maps, and
+     driver/route telemetry.
+   - Affected modules: Reads Shipments, Vehicles, Drivers, Routes, Deliveries, and
+     Admin AI endpoints.
+   - Example: Admin selects "This Month", notices `avgVehicleUtilization` and
+     clicks the `Delayed Alerts` card to inspect overdue shipments.
+
+2. Shipment Management (`/shipments`, `/shipments/new`, `/shipments/:id`, `/shipments/:id/track`)
+   - What it is: Full CRUD + assignment + status tracking + immutable timeline.
+   - Why it is needed: Tracks every customer package from creation to delivery.
+   - How Admin uses it: Creates shipments, filters by status/priority/customer,
+     assigns drivers/vehicles, updates status, tracks on map, or deletes obsolete
+     shipments (Admin-only delete).
+   - Backend processing: `ShipmentService` generates `SH-XXXXXXXX` IDs, records
+     every state change in `shipment_history`, recalculates vehicle weight/volume
+     on assignment/reassignment/delivery, and syncs `Delivery` records.
+   - Affected modules: Customers, Vehicles, Drivers, Routes, Deliveries,
+     Notifications, Audit Logs.
+   - Example: Admin deletes an invalid duplicate test shipment `SH-9910` (only
+     `ADMIN` role can execute `DELETE /api/shipments/{id}`).
+
+3. Fleet Management (`/fleet`, `/fleet/new`, `/fleet/:id`, `/fleet/:id/edit`, `/fleet/allocation`)
+   - What it is: Vehicle registry, capacity tracking (`maxWeightKg`, `maxVolumeM3`,
+     live `currentWeightKg`/`currentVolumeM3`), maintenance status, and capacity-
+     aware vehicle recommendation/allocation tool.
+   - Why it is needed: Prevents vehicle overloading and tracks maintenance schedules.
+   - How Admin uses it: Adds vehicles, edits capacities or puts a truck into
+     `UNDER_MAINTENANCE`, checks capacity recommendations on `/fleet/allocation`,
+     or deletes retired vehicles (Admin-only delete).
+   - Backend processing: `VehicleService` validates weight/volume thresholds,
+     generates scored recommendations for pending shipments, and updates load
+     counters during allocation/release.
+   - Affected modules: Shipments, Drivers, Routes, Deliveries, Dashboard charts.
+   - Example: Admin registers a new `CONTAINER_TRUCK` (`TN-01-XY-5500`, 5000 kg /
+     25 m3), making it immediately selectable by Dispatchers for heavy corridors.
+
+4. Driver Management (`/drivers`, `/drivers/new`, `/drivers/:id`, `/drivers/:id/edit`)
+   - What it is: Registry of driver personnel, contact info, license numbers/
+     expiry, performance rating, delivery counters, status, and linked user IDs.
+   - Why it is needed: Maintains driver compliance, availability, and identity
+     linkage to login accounts.
+   - How Admin uses it: Registers drivers, edits licenses or statuses (`AVAILABLE`,
+     `ON_LEAVE`, `INACTIVE`), monitors assigned shipments, or removes drivers.
+   - Backend processing: `DriverService` prevents duplicate emails, auto-links
+     `drivers.user_id` to matching `users` accounts, and blocks assigning drivers
+     whose status is `ON_LEAVE` or `INACTIVE`.
+   - Affected modules: Users, Vehicles, Routes, Shipments, Deliveries.
+   - Example: Admin creates driver profile for an existing driver user or updates
+     a driver's license expiry date.
+
+5. Route Management & AI Optimization (`/routes`, `/routes/new`, `/routes/:id`, `/routes/optimize`)
+   - What it is: End-to-end delivery corridor creation, map visualization,
+     TSP Nearest-Neighbor optimization, driver/vehicle/shipment assignment, and
+     route status lifecycle management (`PLANNED`, `ACTIVE`, `COMPLETED`, `CANCELLED`).
+   - Why it is needed: Organizes multi-stop deliveries efficiently and assigns
+     execution ownership to drivers and vehicles.
+   - How Admin uses it: Plans or optimizes routes, assigns/reassigns drivers &
+     vehicles on `RouteDetailPage`, or deletes cancelled routes (Admin-only).
+   - Backend processing: `RouteService` calculates Haversine stop sequences,
+     validates driver schedule conflicts & vehicle capacity, syncs Shipment/
+     Delivery/Driver/Vehicle records, and dispatches driver notifications.
+   - Affected modules: Drivers, Vehicles, Shipments, Deliveries, Warehouses,
+     Notifications, Audit Logs.
+   - Example: Admin cancels an unstarted `PLANNED` route; backend releases the
+     assigned driver, resets shipment status to `PENDING`, and releases vehicle
+     capacity.
+
+6. Customer Management (`/customers`, `/customers/:id`)
+   - What it is: Client and recipient directory (`INDIVIDUAL` / `BUSINESS`).
+   - Why it is needed: Stores verified shipping addresses, cities, and phones.
+   - How Admin uses it: Adds/edits customer profiles, views shipment history per
+     customer, or removes inactive customer records (Admin-only delete).
+   - Backend processing: `CustomerService` persists customer records;
+     `CustomerController` exposes full list to Admin/Dispatcher only.
+   - Affected modules: Shipments, Deliveries, Route Stops.
+   - Example: Admin adds business client "Apex Electronics" so Dispatchers can
+     create shipments directly for that customer.
+
+7. Warehouse Management (`/warehouses`, `/warehouses/:id`)
+   - What it is: Regional dispatch hubs with code, address, coordinates
+     (`lat`/`lng`), manager name, and phone.
+   - Why it is needed: Serves as origin anchors for shipments and route distance
+     calculations.
+   - How Admin uses it: Creates, edits, or removes warehouses (all warehouse
+     writes/deletes are strictly Admin-only via `@PreAuthorize("hasRole('ADMIN')")`).
+   - Backend processing: `WarehouseService` persists hubs to `warehouses`.
+   - Affected modules: Shipments, Route Creation, Route Optimization.
+   - Example: Admin adds "Chennai South Hub (WH-CHN-02)" with lat/lng `13.0827,
+     80.2707`; it immediately appears in `RouteOptimizationPage`.
+
+8. Delivery Management (`/deliveries`, `/deliveries/:id`)
+   - What it is: Operational registry of all scheduled, in-transit, delivered,
+     or failed deliveries, including captured POD signatures and photos.
+   - Why it is needed: Allows oversight of ground execution and POD audits.
+   - How Admin uses it: Inspects delivery records, triggers exception reassignment,
+     or deletes invalid delivery entries (Admin-only delete).
+   - Backend processing: `DeliveryService` links each delivery to `Shipment`,
+     `Driver`, `Vehicle`, and `Route`.
+   - Affected modules: Shipments, Drivers, Notifications, Dashboard.
+   - Example: Admin opens `/deliveries/DEL-123` to inspect the customer's
+     signature and photo uploaded by the driver.
+
+9. User Management (`/users`, `UserManagementPage.jsx`, `/api/users`) [ADMIN-ONLY]
+   - What it is: Staff account administration (create, edit, change role,
+     activate/deactivate, reset password, and manage access).
+   - Why it is needed: Controls who can access FleetOps and which portal they use.
+   - How Admin uses it: Creates a new `DRIVER` or `DISPATCHER` account, toggles
+     account active status, changes user roles, or resets forgotten passwords.
+   - Backend processing: `UserService` hashes passwords with BCrypt. Crucially,
+     whenever Admin creates a `DRIVER` user or changes an existing user's role to
+     `DRIVER`, `UserService.ensureDriverProfileForUser()` automatically creates
+     or links their profile in `drivers` (`user_id`), and sends an `AuditLog`.
+     Deactivating a user immediately blocks login (`UserDetailsServiceImpl` checks
+     `user.isActive()`) and blocks route assignment.
+   - Affected modules: `users`, `drivers`, `audit_logs`, Authentication.
+   - Example: Admin creates user "Karthik S" (`karthik@fleetops.com`), assigns
+     role `DRIVER`, and keeps the account Active. Backend creates both `USR-...`
+     in `users` and `DR-...` in `drivers` linked via `user_id`. Karthik logs in
+     and lands directly on `/driver/dashboard`.
+
+10. Activity & Audit (`/audit-logs`, `AuditLogsPage.jsx`, `/api/audit-logs`) [ADMIN-ONLY]
+    - What it is: Searchable, filterable trail of critical system operations.
+    - Why it is needed: Security accountability, debugging, and compliance.
+    - How Admin uses it: Filters by `entityType` (`SHIPMENT`, `ROUTE`, `VEHICLE`,
+      `USER`, `DELIVERY`) or `action` / search term.
+    - Backend processing: `AuditLogService.recordCurrent()` extracts the active
+      actor from `SecurityContextHolder` and writes rows to `audit_logs`.
+    - Affected modules: Read-only audit trail across all modules.
+    - Example: Admin searches `RT-101` to see which Dispatcher assigned or
+      reassigned a route and at what exact timestamp.
+
+11. Notifications (`/notifications`, `NotificationListPage.jsx`, `/api/notifications`)
+    - What it is: Categorized inbox (`All`, `Routes`, `Shipments`, `Deliveries`,
+      `Fleet & Drivers`) with unread counts and read/mark-all-read actions.
+    - Why it is needed: Surfaces operational alerts in real time.
+    - How Admin uses it: Reviews alerts via sidebar badge / notifications page.
+    - Backend processing: `NotificationService` returns Admin's user-scoped and
+      system operational alerts (`userId == null` broadcasts).
+    - Affected modules: Shipments, Routes, Deliveries, Vehicles, Drivers.
+    - Example: Admin receives an alert when a delivery fails or a shipment is
+      delayed.
+
+12. Settings (`/settings`, `SettingsPage.jsx`) [ADMIN-ONLY UI]
+    - What it is: Configuration form for Organization Name, Support Email,
+      Timezone, Currency, Vehicle Overload Alert Trigger %, License Expiry Notice
+      Days, and Default Map Coordinates.
+    - Implementation Note (Verified Accuracy): Currently manages client-side UI
+      configuration state inside React (`SettingsPage.jsx`) with toast
+      confirmation; there is no dedicated backend `/api/settings` table.
+
+13. My Profile (`/profile`, `ProfilePage.jsx`)
+    - What it is: Personal account name/email editor and password change form
+      (`POST /api/auth/change-password` / `PUT /api/users/{id}`).
+    - Why it is needed: Lets Admin update credentials securely.
+
+14. Reports & Analytics (`/api/reports/*` & `/dashboard`)
+    - What it is: Backend `ReportController` exposes 5 REST endpoints:
+      `/api/reports/shipments`, `/api/reports/vehicles`, `/api/reports/routes`,
+      `/api/reports/drivers`, and `/api/reports/deliveries`. On the frontend
+      (`App.jsx`), the legacy `/reports/*` URLs redirect cleanly to `/dashboard`,
+      which consolidates operational analytics + AI Executive Report Summary.
+
+
+--------------------------------------------------------------------------------
+3.B DISPATCHER (OPERATIONS & ROUTE COORDINATOR)
+--------------------------------------------------------------------------------
+Purpose:
+The Dispatcher is the operational nerve center between customer demand and
+driver execution—creating shipments, allocating vehicles within capacity limits,
+planning/optimizing routes, assigning drivers, and resolving delivery exceptions.
+
+Note on Portal Structure: Dispatchers log into the shared Operations Portal
+(`AdminLayout` without Admin-only menu items: User Management, Activity & Audit,
+and Settings are hidden in UI and blocked by backend `@PreAuthorize`).
+
+Every Dispatcher Feature in FleetOps:
+
+1. Dispatcher Operations Dashboard (`/dashboard`)
+   - Purpose: Monitor active shipments, available drivers/vehicles, delayed
+     alerts, and live Dispatcher AI radar.
+   - How Dispatcher uses it: Opens `/dashboard` after login to view Shipment/
+     Vehicle/Driver KPIs plus AI tools (`DispatcherWorkloadSummaryCard` showing
+     team workload balance, delayed shipment risk, and recovery options).
+   - Backend processing: Calls `GET /api/dashboard/overview` and
+     `GET /api/ai/dispatcher/workload-summary`.
+   - Database changes: Read-only aggregations.
+   - Connection to other modules: Links directly to Shipments, Fleet, Drivers,
+     Routes, and Deliveries.
+   - Practical example: Dispatcher checks `Available Drivers` and `Pending
+     Shipments` cards at start of shift and clicks into Route Planning.
+
+2. Shipment Management (`/shipments`, `/shipments/new`, `/shipments/:id`, `/shipments/:id/track`)
+   - Purpose: Create customer orders, verify cargo weight/volume, assign assets,
+     and track shipment history.
+   - How Dispatcher uses it: Creates shipments selecting a Customer, pickup/
+     delivery addresses & coordinates, weight (kg), volume (m3), priority, and
+     expected date; can also assign directly via `POST /api/shipments/{id}/assign`.
+   - Backend processing: `ShipmentService.create()` saves shipment (`PENDING`),
+     writes initial `shipment_history`, and triggers `NEW_SHIPMENT` notification.
+   - Database changes: Inserts into `shipments`, `shipment_history`, `notifications`,
+     `audit_logs`.
+   - Connection to other modules: Feeds pending shipment pools for `Route`
+     creation, `RouteOptimizationPage`, and `VehicleAllocationPage`.
+   - Practical example: Dispatcher creates `SH-1042` (180 kg, 1.5 m3) for a
+     Vellore client.
+
+3. Fleet Management & Vehicle Allocation (`/fleet`, `/fleet/new`, `/fleet/:id`, `/fleet/allocation`)
+   - Purpose: Track fleet readiness and match shipments to vehicles without
+     exceeding payload limits.
+   - How Dispatcher uses it: Views available vehicles, registers/updates fleet
+     details, or opens `/fleet/allocation` (`POST /api/vehicles/allocate`) to see
+     AI/rule-scored vehicle recommendations and confirm allocation.
+   - Backend processing: `VehicleService.allocateVehicle()` ranks available
+     vehicles by remaining weight & volume capacity; `confirmAllocation()`
+     updates vehicle load and links driver/shipment.
+   - Database changes: Updates `vehicles.current_weight_kg`, `current_volume_m3`,
+     `vehicles.status`, and `shipments`.
+   - Connection to other modules: Prevents capacity violations during route setup.
+   - Practical example: Dispatcher checks capacity before loading 420 kg onto a
+     500 kg van (`84%` utilization — allowed) vs 600 kg (`120%` — blocked).
+
+4. Driver Management (`/drivers`, `/drivers/new`, `/drivers/:id`, `/drivers/:id/edit`)
+   - Purpose: View driver availability (`AVAILABLE`, `ASSIGNED`, `ON_DELIVERY`,
+     `ON_LEAVE`, `INACTIVE`), city, license expiry, and current shipments.
+   - How Dispatcher uses it: Filters `/drivers?status=AVAILABLE` before assigning
+     routes, or updates driver details/status when needed.
+   - Backend processing: `DriverService.getAll(search, status)` returns filtered
+     drivers; `getAvailable()` supplies assignment dropdowns.
+   - Database changes: Reads/updates `drivers`.
+   - Connection to other modules: Driver availability gates route assignment.
+   - Practical example: Dispatcher sees Driver `D-01` (`AVAILABLE`) in Chennai
+     while Driver `D-02` is `ON_LEAVE`, so `D-01` is chosen for the morning run.
+
+5. Customer Management (`/customers`, `/customers/:id`)
+   - Purpose: Create and maintain customer addresses and contact numbers used
+     in deliveries.
+   - How Dispatcher uses it: Registers new clients or looks up customer delivery
+     history and contact phones.
+   - Backend processing: `CustomerService.create()` / `update()`.
+   - Database changes: Inserts/updates `customers`.
+   - Connection to other modules: Auto-populates `CreateShipmentPage` and
+     Driver `Delivery` receiver details.
+   - Practical example: Dispatcher adds a Bengaluru business customer before
+     booking their first shipment.
+
+6. Warehouse Management (`/warehouses`, `/warehouses/:id`) [View Access]
+   - Purpose: Inspect warehouse coordinates and hub codes when planning routes.
+   - How Dispatcher uses it: Views warehouse list/details and selects a starting
+     warehouse in `RouteOptimizationPage`.
+   - Backend processing: `WarehouseController` allows `GET /api/warehouses` and
+     `GET /api/warehouses/{id}` for authenticated dispatchers (creation/edit/
+     deletion remain Admin-only).
+   - Database changes: Read-only for Dispatcher.
+   - Connection to other modules: Supplies starting `originLat`/`originLng` and
+     `originName` to route optimizer.
+
+7. Delivery Management (`/deliveries`, `/deliveries/:id`)
+   - Purpose: Monitor active/completed deliveries, inspect POD, and handle
+     failed/delayed drops via Reassign (`POST /api/deliveries/{id}/reassign`)
+     or AI Recovery (`POST /api/ai/dispatcher/recovery/*`).
+   - How Dispatcher uses it: Reviews delivery statuses, investigates failure
+     reasons, and returns failed deliveries to the pending pool for reassignment.
+   - Backend processing: `DeliveryService.recordExceptionAndReassign()` records
+     the exception, resets shipment to `PENDING`, releases the driver and
+     vehicle capacity, and writes `shipment_history`.
+   - Database changes: Updates `deliveries`, `shipments`, `drivers`, `vehicles`,
+     `shipment_history`.
+   - Connection to other modules: Enables re-dispatching undelivered packages on
+     a new route.
+
+8. Notifications (`/notifications`) & My Profile (`/profile`)
+   - Purpose: Receive real-time operational alerts (new shipments, completed
+     deliveries, driver exceptions) and maintain personal profile/password.
+
+9. Route Management & Optimization (`/routes`, `/routes/new`, `/routes/:id`, `/routes/optimize`)
+   - Purpose: Plan multi-stop corridors, run TSP Nearest-Neighbor optimization,
+     and assign or reassign Drivers, Vehicles, and Shipments.
+
+   >>> IMPORTANT PRACTICAL EXAMPLE:
+       DISPATCHER CREATES ROUTE "Chennai - Vellore - Hosur - Bengaluru" <<<
+
+   Walkthrough:
+   1) Dispatcher opens `/routes/new` (`CreateRoutePage.jsx`) and enters:
+      - Route Name     : `Chennai - Vellore - Hosur - Bengaluru`
+      - Scheduled Date : Today's date
+      - Origin Hub     : `Chennai Central Hub` (`13.0827, 80.2707`)
+      - Destination    : `Electronic City Depot, Bengaluru` (`12.8452, 77.6602`)
+      - Intermediate Stops (waypoints):
+          * Stop 1: `Vellore Highway Rest Stop, Vellore` (`12.9165, 79.1325`)
+          * Stop 2: `Hosur Industrial Transit Hub, Hosur` (`12.7409, 77.8253`)
+      - Est. Distance / Duration: `345 km`, `360 min`
+      - Selected Vehicle: `VH-01` (`TN-01-AA-1234`, `AVAILABLE`, 1500 kg max)
+      - Selected Driver : `D-01` (`Ravi Kumar`, `AVAILABLE`, active user)
+      - Selected Shipments: ticks pending shipments `SH-101` (Vellore, 180 kg)
+        and `SH-102` (Hosur/Bengaluru, 240 kg).
+   2) Dispatcher clicks **"Save Route"**, sending `POST /api/routes`.
+   3) What happens in the Backend (`RouteService.create()`):
+      - Validates `D-01` is active & available and has no conflicting active or
+        same-day scheduled route.
+      - Validates `VH-01` is available and `(0 + 180 + 240 = 420 kg) <= 1500 kg`
+        (and volume is within `maxVolumeM3`). If overweight, throws HTTP `422`
+        and rolls back cleanly without saving.
+      - Builds ordered `RouteStop` rows (Stop 1 Vellore, Stop 2 Hosur, Stop 3
+        Bengaluru Destination) and merges `shipmentIds = ["SH-101", "SH-102"]`.
+      - Saves `Route` (`PLANNED`) into `routes`, `route_stops`, and `route_shipments`.
+      - Syncs Driver `D-01` -> `status = ASSIGNED`, `vehicleId = VH-01`, adds
+        `SH-101` & `SH-102` to `driver_shipments`.
+      - Syncs Vehicle `VH-01` -> `status = ASSIGNED`, `driverId = D-01`,
+        `currentWeightKg = 420`.
+      - Syncs Shipments `SH-101` & `SH-102` -> `status = ASSIGNED`, `routeId`,
+        `driverId`, `vehicleId`, and appends `shipment_history` rows.
+      - Creates/updates `Delivery` records (`SCHEDULED`) for both shipments
+        linked to `D-01` and the new route.
+      - Creates a `ROUTE_ASSIGNED` notification specifically for `D-01`'s user
+        account and records an `AuditLog` (`ROUTE_CREATED`).
+   4) How the Assigned Driver Receives and Views the Route:
+      - When Driver `D-01` logs in (or already has the portal open), their top
+        notification bell increments immediately.
+      - `DriverDashboard` (`GET /api/driver/dashboard`) displays the new route
+        under **Assigned Delivery Routes**, increments **Assigned Routes** and
+        **Assigned Shipments**, shows Vehicle `TN-01-AA-1234`, renders the route
+        polyline (`Chennai -> Vellore -> Hosur -> Bengaluru`) on the Leaflet map,
+        and lists the pending drops.
+      - Opening `/driver/route` (`GET /api/driver/routes`) shows the full stop
+        timeline, customer names/phones, shipment weights, vehicle load, and
+        **"Start Route"** / stop progression controls.
+   5) Later Reassignment Support (`RouteDetailPage.jsx`):
+      - If `D-01` becomes unavailable, the Dispatcher can open `/routes/:id`,
+        pick `D-02`, and click **"Save Assignment & Notify Driver"** (`POST
+        /api/routes/{id}/assign`). The backend automatically releases `D-01`
+        back to `AVAILABLE`, sends `D-01` a reassignment notice, assigns `D-02`,
+        updates deliveries/shipments to `D-02`, and notifies `D-02`.
+
+
+--------------------------------------------------------------------------------
+3.C DRIVER (FIELD DELIVERY PERSONNEL)
+--------------------------------------------------------------------------------
+Purpose:
+The Driver executes assigned delivery routes, navigates stop by stop, updates
+delivery progress, reports field exceptions, and collects digital Proof of
+Delivery. Drivers see ONLY their own data enforced at every backend endpoint.
+
+Every Driver Feature in FleetOps:
+
+1. Driver Dashboard (`/driver/dashboard`, `DriverDashboard.jsx`, `/api/driver/dashboard`)
+   - Shows driver greeting, **Assigned Routes**, **Assigned Shipments**,
+     **Completed Drops**, **Pending Deliveries**, Assigned Route summary cards
+     (with **Start** button for `PLANNED` routes), Assigned Vehicle Asset card
+     (plate, model, fuel, current weight/max capacity), live Leaflet trajectory
+     map built from `originLat/Lng` + `stops`, delivery manifest queue,
+     **AI Day Planner** modal (`GET /api/ai/driver/day-plan`), and **Driver
+     Safety & Fatigue Monitor** card (`GET /api/ai/driver/safety-alerts`).
+   - Auto-refreshes when the browser window regains focus and every 30 seconds.
+
+2. My Assigned Routes & Live Navigation (`/driver/route` `MyRoute.jsx`, `/driver/navigate` `RouteNavigation.jsx`)
+   - Calls `GET /api/driver/routes` (`DriverPortalController`).
+   - Supports switching across multiple assigned routes (`ACTIVE`, `PLANNED`,
+     `COMPLETED`), displays vehicle specifications and assigned shipment cards
+     with clickable customer phone links, renders full stop sequence on the map,
+     and provides action buttons:
+       * **Start Route** (`PATCH /api/driver/routes/{id}/status` -> `ACTIVE`)
+       * **Complete Route** (`PATCH /api/driver/routes/{id}/status` -> `COMPLETED`)
+       * **Stop Actions**: `Arrived`, `Complete`, `Skip Stop` (`PATCH
+         /api/driver/routes/{id}/stops/{sequence}/status`).
+   - `RouteNavigation.jsx` uses browser GPS (`useGeolocation`), highlights the
+     current destination vs next stop, allows recentering, and lets the driver
+     mark stops `ARRIVED` or `COMPLETED` directly from navigation view.
+
+3. My Assigned Shipments (`/driver/shipments`, `MyShipments.jsx`)
+   - Fetches strictly the authenticated driver's profile (`GET /api/drivers/me`)
+     and their assigned shipments (`GET /api/drivers/{id}/shipments`).
+   - Allows searching, filtering by status, viewing `shipment_history`, and
+     executing valid next status transitions (`ASSIGNED -> IN_TRANSIT ->
+     OUT_FOR_DELIVERY`).
+
+4. Assigned Vehicle Information (Inside `DriverDashboard.jsx`, `MyRoute.jsx`, `DriverProfilePage.jsx`)
+   - Displays license plate (`registrationNumber`), manufacturer/model, vehicle
+     type, fuel type, and live load vs maximum capacity (`currentWeightKg /
+     maxWeightKg kg`).
+
+5. Delivery Management (`/driver/deliveries`, `DriverDeliveriesPage.jsx`)
+   - Organizes assigned deliveries into **Today's Manifest**, **Upcoming Stops**,
+     and **Completed Deliveries**.
+   - Provides one-click Google Maps directions, recipient phone link (when
+     available on the delivery record), **"Start Transit"** (`OUT_FOR_DELIVERY`),
+     and **"Capture POD & Finish"** linking to `/driver/pod/:id`.
+
+6. Delivery Status Updates & Voice AI (`/driver/update-status`, `UpdateStatus.jsx`)
+   - Visualizes each shipment's step-by-step progress bar, checks allowed
+     driver transitions, and lets the driver update shipment status with remarks.
+   - Includes **Voice Delivery Update** (`VoiceDeliveryUpdateModal` ->
+     `POST /api/ai/driver/voice-update/parse` & `/confirm`): driver speaks or
+     enters a natural phrase (e.g., "Shipment SH-101 delivered to security desk"),
+     AI proposes the parsed shipment & status, and ONLY saves after the driver
+     explicitly confirms.
+
+7. Proof of Delivery & Smart POD Checker (`/driver/pod` `ProofOfDelivery.jsx`, `/driver/pod/:id` `DriverProofOfDeliveryPage.jsx`)
+   - Lets the driver select an `OUT_FOR_DELIVERY` delivery (or open directly via
+     `/driver/pod/:id`), enter recipient name/phone/relationship/remarks, draw a
+     digital signature on an HTML5 `<canvas>`, upload a delivery photo (up to
+     5 MB JPEG/PNG/WebP), optionally run **Smart POD Check** (`POST
+     /api/ai/driver/smart-pod/check`) to verify completeness before submission,
+     and submit via `POST /api/deliveries/{id}/proof`.
+
+8. Delivery Exceptions (`/driver/update-status` -> `DeliveryExceptionModal`)
+   - When a drop cannot be completed (e.g., customer unavailable, damaged cargo,
+     address unreachable), the driver opens the AI Exception Assistant
+     (`POST /api/ai/driver/exceptions`) which structures the exception reason,
+     notifies Dispatch, and updates delivery/shipment tracking safely.
+
+9. Delivery History (`/driver/history`, `DeliveryHistory.jsx`)
+   - Displays completed, failed, and returned delivery records with timestamps
+     and captured POD evidence.
+
+10. Notifications (`/driver/notifications`, `NotificationListPage.jsx`)
+    - Accessible via the Driver sidebar (with live unread badge) and header bell.
+    - Displays strictly this driver's own notifications (`ROUTE_ASSIGNED`,
+      `ROUTE_UPDATED`, `DRIVER_ASSIGNED`, `DELIVERY_COMPLETED`, etc.) with
+      mark-as-read (`PATCH /api/notifications/{id}/read`) and mark-all-read.
+
+11. My Profile & Shift Duty Toggle (`/driver/profile`, `DriverProfilePage.jsx`)
+    - Shows driver license details, rating, delivery stats, assigned vehicle,
+      and allows editing phone/address/city or toggling duty status between
+      `AVAILABLE` and `ON_LEAVE` via `PATCH /api/drivers/me` (guarded on the
+      backend so drivers cannot go off duty while `ASSIGNED` or `ON_DELIVERY`).
+
+>>> PRACTICAL DRIVER EXAMPLE: DRIVER D-01 & ROUTE R-101 <<<
+  1. Driver `D-01` logs into FleetOps and lands on `/driver/dashboard`. They see
+     a notification badge ("New Route Assigned: Chennai - Vellore - Hosur -
+     Bengaluru") and Route `R-101` (`PLANNED`) listed on the dashboard.
+  2. `D-01` clicks into `/driver/route` (`MyRoute.jsx`), reviews origin (`Chennai
+     Central Hub`), destination (`Electronic City Depot`), Stop 1 (`Vellore`),
+     Stop 2 (`Hosur`), Shipments (`SH-101`, `SH-102`), and Vehicle (`TN-01-AA-1234`,
+     load `420 / 1500 kg`).
+  3. `D-01` clicks **"Start Route"**. Backend sets `R-101.status = ACTIVE`,
+     `D-01.status = ON_DELIVERY`, and `VH-01.status = IN_TRANSIT`. Dispatcher
+     and Admin dashboards immediately reflect 1 more Active Route.
+  4. Reaching Vellore, `D-01` marks Stop 1 as **Arrived** (`ARRIVED`), updates
+     `SH-101` to `OUT_FOR_DELIVERY`, hands over the crate, captures the customer's
+     signature + photo on `/driver/pod`, submits POD (`POST /api/deliveries/{id}/proof`),
+     and marks Stop 1 **Completed**.
+     -> Backend validates that both delivery and shipment are `OUT_FOR_DELIVERY`,
+        sets `Delivery.status = DELIVERED`, `SH-101.status = DELIVERED`,
+        decrements Vehicle `VH-01.currentWeightKg` by `180 kg`, increments
+        `D-01.totalDeliveries` and `successfulDeliveries`, logs `shipment_history`,
+        and sends a `DELIVERY_COMPLETED` notification.
+  5. After delivering Stop 2 in Hosur/Bengaluru and clicking **"Complete Route"**,
+     backend sets `R-101.status = COMPLETED` and releases `D-01` and `VH-01` back
+     to `AVAILABLE`. Admin Dashboard KPIs (`Delivered Shipments`, `Completed
+     Routes`, `Monthly Deliveries`, `Driver Performance`, and `Route Performance`)
+     update immediately on next fetch/refresh.
+
+
+================================================================================
+SECTION 4: COMPLETE END-TO-END PROJECT WORKFLOW (STEP 1 TO STEP 16)
+================================================================================
+
+End-to-End Lifecycle Diagram:
+
+  [Step 1] Admin creates User accounts (Dispatcher & Driver -> auto Driver row)
+     |
+     v
+  [Step 2-3] Staff log in; Admin registers Warehouses, Vehicles, Customers, Drivers
+     |
+     v
+  [Step 4] Dispatcher creates pending Shipments (weight kg, volume m3, addresses)
+     |
+     v
+  [Step 5-9] Dispatcher plans Route: name, origin, destination, stops,
+     |       selects available Vehicle + Driver + associates Shipments
+     v
+  [Step 10] Backend validates rules & capacity -> saves DB + syncs 5 modules + notifies Driver
+     |
+     v
+  [Step 11-12] Driver logs in -> isolated Driver Portal displays Route, Vehicle, Stops & Shipments
+     |
+     v
+  [Step 13-16] Driver starts Route -> updates Shipments/Stops -> captures & submits POD
+     |
+     v
+  [Cross-Role Sync] Vehicle load released, Driver stats updated, Dashboards & Audit Logs refreshed
+
+--------------------------------------------------------------------------------
+
+STEP 1: Admin Creates User Accounts
+- Page / API: `UserManagementPage.jsx` -> `POST /api/users`.
+- Admin enters name, email, initial password, and assigns `ADMIN`, `DISPATCHER`,
+  or `DRIVER`.
+- Backend (`UserService.create()`) hashes the password via BCrypt, sets `active =
+  true`, and if the role is `DRIVER`, automatically creates or links a `drivers`
+  table row with `user_id` pointing to `users.id`.
+
+STEP 2: Drivers and Dispatchers Log Into Their Respective Portals
+- Page / API: `LoginPage.jsx` -> `POST /api/auth/login`.
+- Dispatcher receives JWT token with `ROLE_DISPATCHER` and is routed by
+  `RootRedirect` to `/dashboard` inside `AdminLayout`.
+- Driver receives JWT token with `ROLE_DRIVER` and is routed to
+  `/driver/dashboard` inside `DriverLayout`. (Inactive accounts are rejected.)
+
+STEP 3: Admin Manages Vehicles, Drivers, Customers, and Warehouses
+- Admin sets up foundational master data:
+    * Warehouses (`/warehouses` -> `POST /api/warehouses`) for dispatch hubs.
+    * Vehicles (`/fleet/new` -> `POST /api/vehicles`) with `maxWeightKg`,
+      `maxVolumeM3`, `type`, `fuelType`, and initial `AVAILABLE` status.
+    * Customers (`/customers` -> `POST /api/customers`) with delivery addresses.
+    * Drivers (`/drivers` -> verifying license numbers/expiry and `AVAILABLE`
+      status). (Dispatchers can also add/edit Customers, Vehicles, and Drivers.)
+
+STEP 4: Dispatcher Creates or Manages Shipments
+- Page / API: `CreateShipmentPage.jsx` -> `POST /api/shipments`.
+- Dispatcher picks a Customer, specifies pickup/delivery coordinates, package
+  weight (`kg`), volume (`m3`), priority (`LOW`/`MEDIUM`/`HIGH`/`URGENT`), and
+  expected delivery date.
+- Backend saves Shipment with `status = PENDING` and adds an entry to
+  `shipment_history`.
+
+STEP 5: Dispatcher Creates a Delivery Route
+- Page / API: `CreateRoutePage.jsx` (`/routes/new`) or `RouteOptimizationPage.jsx`
+  (`/routes/optimize`).
+- Dispatcher initiates a new route plan, enters the Route Name and Scheduled Date.
+
+STEP 6: Dispatcher Adds Origin, Destination, and Intermediate Stops
+- Dispatcher specifies Origin Hub name/address/lat/lng, Destination depot
+  address/lat/lng, estimated total distance (`km`) and duration (`min`), and
+  ordered intermediate stops (`waypoints` / `stops`).
+- Optionally uses `POST /api/routes/optimize` so FleetOps' Nearest-Neighbor TSP
+  algorithm orders stops by shortest Haversine distance from the Warehouse origin.
+
+STEP 7: Dispatcher Selects an Available Vehicle
+- On `CreateRoutePage` (or `RouteDetailPage` Assignment panel), Dispatcher chooses
+  a Vehicle whose status is not `UNDER_MAINTENANCE` / `INACTIVE`.
+
+STEP 8: Dispatcher Assigns an Available Driver
+- Dispatcher chooses an active Driver whose status is `AVAILABLE` (not
+  `ON_LEAVE` or `INACTIVE`, and without a conflicting active/same-day route).
+
+STEP 9: Dispatcher Associates Shipments With the Route
+- Dispatcher ticks the pending Shipments (`shipmentIds`) and/or attaches
+  `shipmentId` references to specific stops (`route_stops`).
+
+STEP 10: Backend Validates the Assignment and Saves the Records
+- `RouteService` executes all validations inside a `@Transactional` boundary:
+    * Confirms Driver's linked `User` is active, Driver status is eligible, and
+      no route conflict exists.
+    * Confirms Vehicle is available and `currentWeightKg + addedWeight <=
+      maxWeightKg` and `currentVolumeM3 + addedVolume <= maxVolumeM3` (throws
+      HTTP `422 BusinessRuleException` if overloaded).
+- On success, saves `routes`, `route_stops`, and `route_shipments`, then
+  synchronizes:
+    * `Driver`: status -> `ASSIGNED` (or `ON_DELIVERY`), `vehicleId`, `driver_shipments`.
+    * `Vehicle`: status -> `ASSIGNED` (or `IN_TRANSIT`), `driverId`, cargo weight/volume.
+    * `Shipment`: status -> `ASSIGNED`, `routeId`, `driverId`, `vehicleId` +
+      `shipment_history`.
+    * `Delivery`: creates/updates `deliveries` row (`SCHEDULED`) with address,
+      receiver details, routeId, driverId, vehicleId.
+    * `Notification` & `AuditLog`: sends `ROUTE_ASSIGNED` notification to the
+      Driver's `userId` and records an audit log entry.
+
+STEP 11: Driver Logs In and Sees the Newly Assigned Route
+- Driver signs in (`driver@fleetops.com`) or refreshes `/driver/dashboard`.
+- Frontend calls `GET /api/driver/dashboard` and `GET /api/driver/routes`.
+- Backend resolves the authenticated driver strictly from the JWT, ensuring zero
+  exposure to other drivers' routes. The unread notification bell and Assigned
+  Routes section display the new route immediately.
+
+STEP 12: Driver Views Route Details and Assigned Shipments
+- Driver opens `/driver/route` (`MyRoute.jsx`) or `/driver/shipments`
+  (`MyShipments.jsx`).
+- Sees full origin, destination, ordered stops with map markers & polyline, ETA,
+  customer names/phones, shipment weights, and assigned vehicle load info.
+
+STEP 13: Driver Starts the Delivery Process
+- Driver clicks **"Start Route"** on `DriverDashboard` or `MyRoute`
+  (`PATCH /api/driver/routes/{routeId}/status` with `{ status: "ACTIVE" }`) or
+  opens `RouteNavigation.jsx` with live GPS.
+- Backend transitions `Route` -> `ACTIVE`, `Driver` -> `ON_DELIVERY`, and
+  `Vehicle` -> `IN_TRANSIT`.
+
+STEP 14: Driver Updates Shipment and Stop Status
+- As the driver travels between stops:
+    * Marks each stop `ARRIVED` when reaching the stop (`PATCH
+      /api/driver/routes/{id}/stops/{seq}/status`).
+    * Updates shipment status via `UpdateStatus.jsx` (manually or via **AI Voice
+      Delivery Update**, confirming the AI-parsed intent first) through
+      `IN_TRANSIT` -> `OUT_FOR_DELIVERY` (`PATCH /api/shipments/{id}/status`).
+    * Delivery status (`deliveries.status`) and `shipment_history` update in
+      lockstep. (If a drop fails, driver uses the AI Exception Assistant or marks
+      exception, alerting Dispatch.)
+
+STEP 15: Driver Completes Deliveries
+- After handing over cargo at a stop, driver marks the stop `COMPLETED` and
+  finishes the remaining drops. When all drops are finished, driver clicks
+  **"Complete Route"** (`PATCH /api/driver/routes/{id}/status` -> `COMPLETED`),
+  which releases the driver and vehicle back to `AVAILABLE` when no other active
+  routes remain.
+
+STEP 16: Driver Submits Proof of Delivery (POD)
+- Page / API: `ProofOfDelivery.jsx` / `DriverProofOfDeliveryPage.jsx` ->
+  `POST /api/deliveries/{id}/proof`.
+- Driver captures:
+    * Receiver name, phone, relationship, and delivery remarks.
+    * Customer signature drawn on the HTML5 canvas (`signatureBase64`).
+    * Optional package/drop photo (`proofPhotoBase64` / base64 image).
+    * Optional pre-check via **Smart POD Checker** (`/api/ai/driver/smart-pod/check`).
+- Submitting POD triggers `DeliveryService.submitProof()` (requiring both the
+  delivery and shipment to currently be `OUT_FOR_DELIVERY`):
+    * Marks `Delivery.status = DELIVERED` with `deliveryDate = now()`.
+    * Marks linked `Shipment.status = DELIVERED` and logs `shipment_history`.
+    * Releases shipment weight/volume from `Vehicle` (`currentWeightKg`,
+      `currentVolumeM3`) and frees Driver `currentShipmentIds` slot.
+    * Increments Driver `totalDeliveries` and `successfulDeliveries`.
+    * Sends `DELIVERY_COMPLETED` operational notification.
+- Immediately, Dispatchers and Admins see the completed delivery, updated vehicle
+  available capacity, uploaded signature/photo on `/deliveries/:id`, and updated
+  KPI charts on `/dashboard`.
+
+================================================================================
+                         END OF FLEETOPS DOCUMENTATION
+================================================================================

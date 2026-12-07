@@ -21,7 +21,7 @@ const vehicleSchema = z.object({
   ]),
   maxWeightKg: z.number().min(50, "Max weight must be at least 50 kg"),
   maxVolumeM3: z.number().min(0.5, "Max volume must be at least 0.5 m\xB3"),
-  fuelType: z.string().min(1, "Fuel type is required"),
+  fuelType: z.enum(["DIESEL", "PETROL", "CNG", "ELECTRIC"]),
   year: z.number().int().min(1990).max((/* @__PURE__ */ new Date()).getFullYear() + 1),
   color: z.string().min(1, "Color is required"),
   status: z.enum(["AVAILABLE", "ASSIGNED", "IN_TRANSIT", "UNDER_MAINTENANCE", "INACTIVE"]),
@@ -90,12 +90,13 @@ export const EditVehiclePage = () => {
       { label: "Fleet", path: "/fleet" },
       { label: "Edit Vehicle" }
     ]}
-  /><div className="flex items-center space-x-3"><button
+  /><div className="flex items-start sm:items-center space-x-3"><button
     onClick={() => navigate("/fleet")}
-    className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
-  ><ArrowLeft className="w-5 h-5" /></button><div><h2 className="text-xl font-bold text-slate-900 tracking-tight">Edit Fleet Vehicle</h2><p className="text-xs text-slate-500 mt-0.5">
+    aria-label="Back to Fleet"
+    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
+  ><ArrowLeft className="w-5 h-5" /></button><div className="min-w-0"><h2 className="text-xl font-bold text-slate-900 tracking-tight">Edit Fleet Vehicle</h2><p className="text-xs text-slate-500 mt-0.5">
             Modify asset parameters, load limits, and service lifecycle dates.
-          </p></div></div><form onSubmit={handleSubmit(onSubmit)} className="space-y-6"><div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"><div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100"><Truck className="w-4 h-4 text-primary" /><span>Vehicle Specifications & Capacity</span></div><div className="grid grid-cols-1 md:grid-cols-3 gap-4"><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
+          </p></div></div><form onSubmit={handleSubmit(onSubmit)} className="space-y-6"><div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"><div className="flex items-center space-x-2 text-slate-900 font-bold text-sm pb-3 border-b border-slate-100"><Truck className="w-4 h-4 text-primary shrink-0" /><span>Vehicle Specifications & Capacity</span></div><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Registration Number
               </label><input
     type="text"
@@ -125,11 +126,10 @@ export const EditVehiclePage = () => {
     step="0.1"
     {...register("maxVolumeM3", { valueAsNumber: true })}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Fuel Type</label><input
-    type="text"
+  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Fuel Type</label><select
     {...register("fuelType")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  /></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Status</label><select
+  ><option value="DIESEL">Diesel</option><option value="PETROL">Petrol</option><option value="CNG">CNG</option><option value="ELECTRIC">Electric (EV)</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Status</label><select
     {...register("status")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
   ><option value="AVAILABLE">Available</option><option value="ASSIGNED">Assigned</option><option value="IN_TRANSIT">In Transit</option><option value="UNDER_MAINTENANCE">Under Maintenance</option><option value="INACTIVE">Inactive</option></select></div><div><label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -138,15 +138,15 @@ export const EditVehiclePage = () => {
     type="date"
     {...register("maintenanceDue")}
     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-slate-800"
-  /></div></div></div><div className="flex items-center justify-end space-x-3"><button
+  /></div></div></div><div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3"><button
     type="button"
     onClick={() => navigate("/fleet")}
-    className="px-5 py-2.5 border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition-colors"
+    className="w-full sm:w-auto px-5 py-2.5 min-h-[42px] border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition-colors"
   >
             Cancel
           </button><button
     type="submit"
     disabled={isSubmitting}
-    className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 transition-all flex items-center space-x-2 disabled:opacity-50"
+    className="w-full sm:w-auto px-6 py-2.5 min-h-[42px] bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
   >{isSubmitting ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><Save className="w-4 h-4" /><span>Update Vehicle</span></>}</button></div></form></div>;
 };

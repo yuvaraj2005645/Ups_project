@@ -3,6 +3,7 @@ package com.fleetops.dto;
 import com.fleetops.model.FuelType;
 import com.fleetops.model.VehicleStatus;
 import com.fleetops.model.VehicleType;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,7 +24,9 @@ public class UpdateVehicleRequest {
     private double fuelTankCapacityL;
     private VehicleStatus status;
     private String driverId;
+    @Size(max = 20, message = "Maintenance due date cannot exceed 20 characters")
     private String maintenanceDue;
+    @Size(max = 20, message = "Last maintenance date cannot exceed 20 characters")
     private String lastMaintenance;
     private int year;
     private String color;

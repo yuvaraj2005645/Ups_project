@@ -13,5 +13,6 @@ public class UpdateUserRequest {
     private String name;
     private String phone;
     private String profilePicture;
+    private Boolean clearProfilePicture;
     private Boolean active;
 }

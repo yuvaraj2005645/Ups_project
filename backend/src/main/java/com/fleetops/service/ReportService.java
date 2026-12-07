@@ -2,7 +2,7 @@ package com.fleetops.service;
 
 import com.fleetops.dto.*;
 import com.fleetops.model.*;
-import com.fleetops.repository.InMemoryDataStore;
+import com.fleetops.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -14,12 +14,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ReportService {
 
-    private final InMemoryDataStore dataStore;
+    private final ShipmentRepository shipmentRepository;
+    private final VehicleRepository vehicleRepository;
+    private final RouteRepository routeRepository;
+    private final DriverRepository driverRepository;
+    private final DeliveryRepository deliveryRepository;
 
     public ShipmentReportResponse getShipmentReport(LocalDate from, LocalDate to) {
-        List<Shipment> list = dataStore.findAllShipments().stream()
+        List<Shipment> list = shipmentRepository.findAll().stream()
                 .filter(s -> {
-                    if (s.getCreatedAt() == null) return true;
+                    if (s.getCreatedAt() == null) return from == null && to == null;
                     LocalDate createdDate = s.getCreatedAt().toLocalDate();
                     if (from != null && createdDate.isBefore(from)) return false;
                     return to == null || !createdDate.isAfter(to);
@@ -35,10 +39,10 @@ public class ReportService {
         double totalVolume = list.stream().mapToDouble(Shipment::getVolumeM3).sum();
 
         Map<String, Long> statusBreakdown = list.stream()
-                .collect(Collectors.groupingBy(s -> s.getStatus().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(s -> s.getStatus() != null ? s.getStatus().name() : "UNKNOWN", Collectors.counting()));
 
         Map<String, Long> priorityBreakdown = list.stream()
-                .collect(Collectors.groupingBy(s -> s.getPriority().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(s -> s.getPriority() != null ? s.getPriority().name() : "STANDARD", Collectors.counting()));
 
         return ShipmentReportResponse.builder()
                 .totalShipments(total)
@@ -54,7 +58,7 @@ public class ReportService {
     }
 
     public VehicleReportResponse getVehicleReport() {
-        List<Vehicle> list = dataStore.findAllVehicles();
+        List<Vehicle> list = vehicleRepository.findAll();
         long total = list.size();
         long available = list.stream().filter(v -> v.getStatus() == VehicleStatus.AVAILABLE).count();
         long inTransit = list.stream().filter(v -> v.getStatus() == VehicleStatus.IN_TRANSIT).count();
@@ -79,7 +83,7 @@ public class ReportService {
     }
 
     public RouteReportResponse getRouteReport() {
-        List<Route> list = dataStore.findAllRoutes();
+        List<Route> list = routeRepository.findAll();
         long total = list.size();
         long active = list.stream().filter(r -> r.getStatus() == RouteStatus.ACTIVE).count();
         long completed = list.stream().filter(r -> r.getStatus() == RouteStatus.COMPLETED).count();
@@ -91,7 +95,7 @@ public class ReportService {
                 .filter(Route::isOptimized)
                 .mapToDouble(r -> (r.getOriginalDistanceKm() > 0 ? ((r.getOriginalDistanceKm() - r.getTotalDistanceKm()) / r.getOriginalDistanceKm() * 100.0) : 0))
                 .average()
-                .orElse(0);
+                .orElse(0.0);
 
         return RouteReportResponse.builder()
                 .totalRoutes(total)
@@ -105,7 +109,7 @@ public class ReportService {
     }
 
     public DriverReportResponse getDriverReport() {
-        List<Driver> list = dataStore.findAllDrivers();
+        List<Driver> list = driverRepository.findAll();
         long total = list.size();
         long available = list.stream().filter(d -> d.getStatus() == DriverStatus.AVAILABLE).count();
         long onDelivery = list.stream().filter(d -> d.getStatus() == DriverStatus.ON_DELIVERY).count();
@@ -128,9 +132,9 @@ public class ReportService {
     }
 
     public DeliveryReportResponse getDeliveryReport(LocalDate from, LocalDate to) {
-        List<Delivery> list = dataStore.findAllDeliveries().stream()
+        List<Delivery> list = deliveryRepository.findAll().stream()
                 .filter(d -> {
-                    if (d.getCreatedAt() == null) return true;
+                    if (d.getCreatedAt() == null) return from == null && to == null;
                     LocalDate date = d.getCreatedAt().toLocalDate();
                     if (from != null && date.isBefore(from)) return false;
                     return to == null || !date.isAfter(to);
@@ -144,7 +148,7 @@ public class ReportService {
 
         double rate = total > 0 ? ((double) successful / total * 100.0) : 0;
         Map<String, Long> statusBreakdown = list.stream()
-                .collect(Collectors.groupingBy(d -> d.getStatus().name(), Collectors.counting()));
+                .collect(Collectors.groupingBy(d -> d.getStatus() != null ? d.getStatus().name() : "UNKNOWN", Collectors.counting()));
 
         return DeliveryReportResponse.builder()
                 .totalDeliveries(total)
@@ -155,5 +159,34 @@ public class ReportService {
                 .statusBreakdown(statusBreakdown)
                 .deliveries(list)
                 .build();
+    }
+
+    public String exportShipmentsCsv(LocalDate from, LocalDate to) {
+        ShipmentReportResponse report = getShipmentReport(from, to);
+        StringBuilder sb = new StringBuilder();
+        sb.append("ID,Customer,Pickup Address,Delivery Address,Weight (kg),Volume (m3),Priority,Status,Expected Delivery,Route ID,Driver ID\n");
+        for (Shipment s : report.getShipments()) {
+            sb.append(csvCell(s.getId())).append(',')
+              .append(csvCell(s.getCustomerName())).append(',')
+              .append(csvCell(s.getPickupAddress())).append(',')
+              .append(csvCell(s.getDeliveryAddress())).append(',')
+              .append(s.getWeightKg()).append(',')
+              .append(s.getVolumeM3()).append(',')
+              .append(csvCell(s.getPriority() != null ? s.getPriority().name() : "")).append(',')
+              .append(csvCell(s.getStatus() != null ? s.getStatus().name() : "")).append(',')
+              .append(csvCell(s.getExpectedDeliveryDate() != null ? s.getExpectedDeliveryDate().toString() : "")).append(',')
+              .append(csvCell(s.getRouteId())).append(',')
+              .append(csvCell(s.getDriverId())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String csvCell(String value) {
+        if (value == null) return "\"\"";
+        String safe = value.replace("\r", " ").replace("\n", " ");
+        if (!safe.isEmpty() && ("=+-@\t\r".indexOf(safe.charAt(0)) >= 0)) {
+            safe = "'" + safe;
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 }
