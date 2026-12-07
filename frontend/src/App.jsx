@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ToastProvider } from "./components/Toast";
@@ -8,55 +8,61 @@ import { LoadingSpinner } from "./components/LoadingSpinner";
 import { AuthLayout } from "./layouts/AuthLayout";
 import { AdminLayout } from "./layouts/AdminLayout";
 import { DriverLayout } from "./layouts/DriverLayout";
+import { routeComponents } from "./utils/routePrefetch";
 
-const lazyNamed = (loader, exportName) =>
-  lazy(() => loader().then((mod) => ({ default: mod[exportName] })));
+const {
+  LoginPage,
+  RegisterPage,
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  AcceptInvitationPage,
+  AdminDashboard,
+  ShipmentListPage,
+  CreateShipmentPage,
+  ShipmentDetailPage,
+  ShipmentTrackingPage,
+  VehicleListPage,
+  AddVehiclePage,
+  EditVehiclePage,
+  VehicleDetailPage,
+  VehicleAllocationPage,
+  DriverListPage,
+  AddDriverPage,
+  EditDriverPage,
+  DriverDetailPage,
+  RouteListPage,
+  CreateRoutePage,
+  RouteDetailPage,
+  RouteOptimizationPage,
+  ShipmentAssignmentWizardPage,
+  CustomerListPage,
+  CustomerDetailPage,
+  WarehouseListPage,
+  WarehouseDetailPage,
+  DeliveryListPage,
+  DeliveryDetailPage,
+  UserManagementPage,
+  AuditLogsPage,
+  NotificationListPage,
+  SettingsPage,
+  ProfilePage,
+  DriverDashboard,
+  DriverDeliveriesPage,
+  DriverProfilePage,
+  CompleteDriverProfilePage,
+  MyShipments,
+  MyRoute,
+  RouteNavigation,
+  UpdateStatus,
+  ProofOfDelivery,
+  DeliveryHistory
+} = routeComponents;
 
-const LoginPage = lazyNamed(() => import("./pages/auth/LoginPage"), "LoginPage");
-const RegisterPage = lazyNamed(() => import("./pages/auth/RegisterPage"), "RegisterPage");
-const ForgotPasswordPage = lazyNamed(() => import("./pages/auth/ForgotPasswordPage"), "ForgotPasswordPage");
-const ResetPasswordPage = lazyNamed(() => import("./pages/auth/ResetPasswordPage"), "ResetPasswordPage");
-const AcceptInvitationPage = lazyNamed(() => import("./pages/auth/AcceptInvitationPage"), "AcceptInvitationPage");
-const AdminDashboard = lazyNamed(() => import("./pages/dashboard/AdminDashboard"), "AdminDashboard");
-const ShipmentListPage = lazyNamed(() => import("./pages/shipments/ShipmentListPage"), "ShipmentListPage");
-const CreateShipmentPage = lazyNamed(() => import("./pages/shipments/CreateShipmentPage"), "CreateShipmentPage");
-const ShipmentDetailPage = lazyNamed(() => import("./pages/shipments/ShipmentDetailPage"), "ShipmentDetailPage");
-const ShipmentTrackingPage = lazyNamed(() => import("./pages/shipments/ShipmentTrackingPage"), "ShipmentTrackingPage");
-const VehicleListPage = lazyNamed(() => import("./pages/fleet/VehicleListPage"), "VehicleListPage");
-const AddVehiclePage = lazyNamed(() => import("./pages/fleet/AddVehiclePage"), "AddVehiclePage");
-const EditVehiclePage = lazyNamed(() => import("./pages/fleet/EditVehiclePage"), "EditVehiclePage");
-const VehicleDetailPage = lazyNamed(() => import("./pages/fleet/VehicleDetailPage"), "VehicleDetailPage");
-const VehicleAllocationPage = lazyNamed(() => import("./pages/fleet/VehicleAllocationPage"), "VehicleAllocationPage");
-const DriverListPage = lazyNamed(() => import("./pages/drivers/DriverListPage"), "DriverListPage");
-const AddDriverPage = lazyNamed(() => import("./pages/drivers/AddDriverPage"), "AddDriverPage");
-const EditDriverPage = lazyNamed(() => import("./pages/drivers/EditDriverPage"), "EditDriverPage");
-const DriverDetailPage = lazyNamed(() => import("./pages/drivers/DriverDetailPage"), "DriverDetailPage");
-const RouteListPage = lazyNamed(() => import("./pages/routes/RouteListPage"), "RouteListPage");
-const CreateRoutePage = lazyNamed(() => import("./pages/routes/CreateRoutePage"), "CreateRoutePage");
-const RouteDetailPage = lazyNamed(() => import("./pages/routes/RouteDetailPage"), "RouteDetailPage");
-const RouteOptimizationPage = lazyNamed(() => import("./pages/routes/RouteOptimizationPage"), "RouteOptimizationPage");
-const ShipmentAssignmentWizardPage = lazyNamed(() => import("./pages/operations/ShipmentAssignmentWizardPage"), "ShipmentAssignmentWizardPage");
-const CustomerListPage = lazyNamed(() => import("./pages/customers/CustomerListPage"), "CustomerListPage");
-const CustomerDetailPage = lazyNamed(() => import("./pages/customers/CustomerDetailPage"), "CustomerDetailPage");
-const WarehouseListPage = lazyNamed(() => import("./pages/warehouses/WarehouseListPage"), "WarehouseListPage");
-const WarehouseDetailPage = lazyNamed(() => import("./pages/warehouses/WarehouseDetailPage"), "WarehouseDetailPage");
-const DeliveryListPage = lazyNamed(() => import("./pages/deliveries/DeliveryListPage"), "DeliveryListPage");
-const DeliveryDetailPage = lazyNamed(() => import("./pages/deliveries/DeliveryDetailPage"), "DeliveryDetailPage");
-const UserManagementPage = lazyNamed(() => import("./pages/admin/UserManagementPage"), "UserManagementPage");
-const AuditLogsPage = lazyNamed(() => import("./pages/admin/AuditLogsPage"), "AuditLogsPage");
-const NotificationListPage = lazyNamed(() => import("./pages/notifications/NotificationListPage"), "NotificationListPage");
-const SettingsPage = lazyNamed(() => import("./pages/settings/SettingsPage"), "SettingsPage");
-const ProfilePage = lazyNamed(() => import("./pages/profile/ProfilePage"), "ProfilePage");
-const DriverDashboard = lazyNamed(() => import("./pages/driver-portal/DriverDashboard"), "DriverDashboard");
-const DriverDeliveriesPage = lazyNamed(() => import("./pages/driver-portal/DriverDeliveriesPage"), "DriverDeliveriesPage");
-const DriverProfilePage = lazyNamed(() => import("./pages/driver-portal/DriverProfilePage"), "DriverProfilePage");
-const CompleteDriverProfilePage = lazyNamed(() => import("./pages/driver-portal/CompleteDriverProfilePage"), "CompleteDriverProfilePage");
-const MyShipments = lazyNamed(() => import("./pages/driver-portal/MyShipments"), "MyShipments");
-const MyRoute = lazyNamed(() => import("./pages/driver-portal/MyRoute"), "MyRoute");
-const RouteNavigation = lazyNamed(() => import("./pages/driver-portal/RouteNavigation"), "RouteNavigation");
-const UpdateStatus = lazyNamed(() => import("./pages/driver-portal/UpdateStatus"), "UpdateStatus");
-const ProofOfDelivery = lazyNamed(() => import("./pages/driver-portal/ProofOfDelivery"), "ProofOfDelivery");
-const DeliveryHistory = lazyNamed(() => import("./pages/driver-portal/DeliveryHistory"), "DeliveryHistory");
+const PublicSuspense = ({ children }) => (
+  <Suspense fallback={<LoadingSpinner fullPage message="Loading FleetOps view..." />}>
+    {children}
+  </Suspense>
+);
 
 const RootRedirect = () => {
   const { hasRole, isAuthenticated, isLoading } = useAuth();
@@ -76,16 +82,15 @@ export const App = () => {
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ToastProvider>
           <AuthProvider>
-            <Suspense fallback={<LoadingSpinner fullPage message="Loading FleetOps view..." />}>
-              <Routes>
-                {/* Public Auth Routes */}
-                <Route element={<AuthLayout />}>
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/register" element={<RegisterPage />} />
-                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                  <Route path="/reset-password" element={<ResetPasswordPage />} />
-                  <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
-                </Route>
+            <Routes>
+              {/* Public Auth Routes */}
+              <Route element={<PublicSuspense><AuthLayout /></PublicSuspense>}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+              </Route>
 
                 {/* Smart Root Index Redirect */}
                 <Route path="/" element={<RootRedirect />} />
@@ -202,8 +207,7 @@ export const App = () => {
 
                 {/* Catch-all Fallback */}
                 <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
+            </Routes>
           </AuthProvider>
         </ToastProvider>
       </BrowserRouter>

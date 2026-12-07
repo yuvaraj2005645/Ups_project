@@ -1,15 +1,26 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { buildCacheKey, cachedGet } from "./apiCache";
 
 export const shipmentService = {
-  getAll: async (params) => {
-    const res = await api.get("/shipments", { params });
-    return res.data.data;
-  },
-  getById: async (id) => {
-    const res = await api.get(`/shipments/${id}`);
-    return res.data.data;
-  },
+  getAll: async (params) =>
+    cachedGet(
+      buildCacheKey("shipments:all", params),
+      async () => {
+        const res = await api.get("/shipments", { params });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["shipments"] }
+    ),
+  getById: async (id) =>
+    cachedGet(
+      `shipments:id:${id}`,
+      async () => {
+        const res = await api.get(`/shipments/${id}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["shipments"] }
+    ),
   create: async (data) => {
     const res = await api.post("/shipments", data);
     emitOpsSync("SHIPMENT_CREATED", res.data.data?.id);

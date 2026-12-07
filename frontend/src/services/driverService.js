@@ -1,20 +1,36 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { buildCacheKey, cachedGet, invalidateApiCache } from "./apiCache";
 
 export const driverService = {
-  getAll: async (params) => {
-    const res = await api.get("/drivers", { params });
-    return res.data.data;
-  },
-  getById: async (id) => {
-    const res = await api.get(`/drivers/${id}`);
-    return res.data.data;
-  },
+  getAll: async (params) =>
+    cachedGet(
+      buildCacheKey("drivers:all", params),
+      async () => {
+        const res = await api.get("/drivers", { params });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["drivers"] }
+    ),
+  getById: async (id) =>
+    cachedGet(
+      `drivers:id:${id}`,
+      async () => {
+        const res = await api.get(`/drivers/${id}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["drivers"] }
+    ),
   // Get the authenticated driver's own profile
-  getMe: async () => {
-    const res = await api.get("/drivers/me");
-    return res.data.data;
-  },
+  getMe: async () =>
+    cachedGet(
+      "drivers:me",
+      async () => {
+        const res = await api.get("/drivers/me");
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["drivers", "driver-portal"] }
+    ),
   // Update own profile / onboarding credentials
   updateMe: async (data) => {
     const res = await api.patch("/drivers/me", data);
@@ -26,10 +42,15 @@ export const driverService = {
     emitOpsSync("DRIVER_CREDENTIALS_SUBMITTED");
     return res.data.data;
   },
-  getSubmissions: async (status) => {
-    const res = await api.get("/drivers/submissions", { params: status ? { status } : {} });
-    return res.data.data;
-  },
+  getSubmissions: async (status) =>
+    cachedGet(
+      buildCacheKey("drivers:submissions", { status }),
+      async () => {
+        const res = await api.get("/drivers/submissions", { params: status ? { status } : {} });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["drivers"] }
+    ),
   verifyDriver: async (id, data) => {
     const res = await api.patch(`/drivers/${id}/verify`, data);
     emitOpsSync("DRIVER_VERIFIED", id);
@@ -37,14 +58,17 @@ export const driverService = {
   },
   create: async (data) => {
     const res = await api.post("/drivers", data);
+    invalidateApiCache(["drivers", "dashboard"]);
     return res.data.data;
   },
   update: async (id, data) => {
     const res = await api.put(`/drivers/${id}`, data);
+    invalidateApiCache(["drivers", "dashboard", "driver-portal"]);
     return res.data.data;
   },
   delete: async (id) => {
     await api.delete(`/drivers/${id}`);
+    invalidateApiCache(["drivers", "dashboard", "users"]);
   },
   updateStatus: async (id, status) => {
     const res = await api.patch(`/drivers/${id}/status`, { status });
@@ -56,26 +80,46 @@ export const driverService = {
     emitOpsSync("DRIVER_VEHICLE_ASSIGNED", driverId);
     return res.data.data;
   },
-  getAvailable: async () => {
-    const res = await api.get("/drivers/available");
-    return res.data.data;
-  },
+  getAvailable: async () =>
+    cachedGet(
+      "drivers:available",
+      async () => {
+        const res = await api.get("/drivers/available");
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["drivers", "routes"] }
+    ),
   getDriverShipments: async (driverId) => {
     const res = await api.get(`/drivers/${driverId}/shipments`);
     return res.data.data;
   },
-  getDashboard: async () => {
-    const res = await api.get("/driver/dashboard");
-    return res.data.data;
-  },
-  getMyRoutes: async () => {
-    const res = await api.get("/driver/routes");
-    return res.data.data;
-  },
-  getMyRouteById: async (routeId) => {
-    const res = await api.get(`/driver/routes/${routeId}`);
-    return res.data.data;
-  },
+  getDashboard: async () =>
+    cachedGet(
+      "driver-portal:dashboard",
+      async () => {
+        const res = await api.get("/driver/dashboard");
+        return res.data.data;
+      },
+      { ttlMs: 12000, namespaces: ["driver-portal"] }
+    ),
+  getMyRoutes: async () =>
+    cachedGet(
+      "driver-portal:routes",
+      async () => {
+        const res = await api.get("/driver/routes");
+        return res.data.data;
+      },
+      { ttlMs: 12000, namespaces: ["driver-portal", "routes"] }
+    ),
+  getMyRouteById: async (routeId) =>
+    cachedGet(
+      `driver-portal:routes:${routeId}`,
+      async () => {
+        const res = await api.get(`/driver/routes/${routeId}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["driver-portal", "routes"] }
+    ),
   updateMyRouteStatus: async (routeId, status) => {
     const res = await api.patch(`/driver/routes/${routeId}/status`, { status });
     emitOpsSync("ROUTE_STATUS_UPDATED", routeId);
@@ -86,14 +130,24 @@ export const driverService = {
     emitOpsSync("ROUTE_STOP_UPDATED", routeId);
     return res.data.data;
   },
-  getMyShipments: async () => {
-    const res = await api.get("/driver/shipments");
-    return res.data.data;
-  },
-  getMyDeliveries: async () => {
-    const res = await api.get("/driver/deliveries");
-    return res.data.data;
-  },
+  getMyShipments: async () =>
+    cachedGet(
+      "driver-portal:shipments",
+      async () => {
+        const res = await api.get("/driver/shipments");
+        return res.data.data;
+      },
+      { ttlMs: 12000, namespaces: ["driver-portal", "shipments"] }
+    ),
+  getMyDeliveries: async () =>
+    cachedGet(
+      "driver-portal:deliveries",
+      async () => {
+        const res = await api.get("/driver/deliveries");
+        return res.data.data;
+      },
+      { ttlMs: 12000, namespaces: ["driver-portal", "deliveries"] }
+    ),
   submitCustomerFeedback: async (deliveryId, feedback) => {
     const res = await api.post(`/driver/deliveries/${deliveryId}/feedback`, feedback);
     emitOpsSync("DELIVERY_FEEDBACK_SUBMITTED", deliveryId);

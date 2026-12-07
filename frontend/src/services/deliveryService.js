@@ -1,15 +1,26 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { buildCacheKey, cachedGet } from "./apiCache";
 
 export const deliveryService = {
-  getAll: async (params) => {
-    const res = await api.get("/deliveries", { params });
-    return res.data.data;
-  },
-  getById: async (id) => {
-    const res = await api.get(`/deliveries/${id}`);
-    return res.data.data;
-  },
+  getAll: async (params) =>
+    cachedGet(
+      buildCacheKey("deliveries:all", params),
+      async () => {
+        const res = await api.get("/deliveries", { params });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["deliveries"] }
+    ),
+  getById: async (id) =>
+    cachedGet(
+      `deliveries:id:${id}`,
+      async () => {
+        const res = await api.get(`/deliveries/${id}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["deliveries"] }
+    ),
   create: async (data) => {
     const res = await api.post("/deliveries", data);
     emitOpsSync("DELIVERY_CREATED", res.data.data?.id);

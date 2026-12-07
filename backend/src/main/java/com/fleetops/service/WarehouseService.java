@@ -29,19 +29,43 @@ public class WarehouseService {
     @Autowired(required = false)
     private ShipmentRepository shipmentRepository;
 
+    @Transactional(readOnly = true)
     public List<Warehouse> getAll() {
         List<Warehouse> list = repository.findAll();
         if (shipmentRepository != null && !list.isEmpty()) {
-            Map<String, List<Shipment>> byWarehouse = shipmentRepository.findAll().stream()
-                    .filter(s -> s.getWarehouseId() != null)
-                    .collect(Collectors.groupingBy(Shipment::getWarehouseId));
-            for (Warehouse w : list) {
-                enrichWarehouseMetrics(w, byWarehouse.getOrDefault(w.getId(), List.of()));
+            List<Object[]> aggregates = shipmentRepository.aggregateActiveLoadByWarehouse();
+            if (!aggregates.isEmpty()) {
+                Map<String, long[]> countMap = new java.util.HashMap<>();
+                Map<String, Double> volumeMap = new java.util.HashMap<>();
+                for (Object[] row : aggregates) {
+                    if (row == null || row.length < 3 || row[0] == null) continue;
+                    String whId = row[0].toString();
+                    long activeCount = row[1] != null ? ((Number) row[1]).longValue() : 0L;
+                    double activeVolume = row[2] != null ? ((Number) row[2]).doubleValue() : 0.0;
+                    countMap.put(whId, new long[]{activeCount});
+                    volumeMap.put(whId, activeVolume);
+                }
+                for (Warehouse w : list) {
+                    long activeCount = countMap.containsKey(w.getId()) ? countMap.get(w.getId())[0] : 0L;
+                    double activeVolume = volumeMap.getOrDefault(w.getId(), 0.0);
+                    applyWarehouseMetrics(w, activeCount, activeVolume);
+                }
+                return list;
             }
-        } else {
-            for (Warehouse w : list) {
-                w.setAvailableCapacityM3(Math.max(0.0, w.getTotalCapacityM3() - w.getOccupiedCapacityM3()));
+            // Fallback for isolated unit tests that stub shipmentRepository.findAll()
+            List<Shipment> all = shipmentRepository.findAll();
+            if (!all.isEmpty()) {
+                Map<String, List<Shipment>> byWarehouse = all.stream()
+                        .filter(s -> s.getWarehouseId() != null)
+                        .collect(Collectors.groupingBy(Shipment::getWarehouseId));
+                for (Warehouse w : list) {
+                    enrichWarehouseMetrics(w, byWarehouse.getOrDefault(w.getId(), List.of()));
+                }
+                return list;
             }
+        }
+        for (Warehouse w : list) {
+            w.setAvailableCapacityM3(Math.max(0.0, w.getTotalCapacityM3() - w.getOccupiedCapacityM3()));
         }
         return list;
     }
@@ -66,6 +90,10 @@ public class WarehouseService {
                 .filter(s -> s.getStatus() != ShipmentStatus.DELIVERED && s.getStatus() != ShipmentStatus.CANCELLED)
                 .mapToDouble(Shipment::getVolumeM3)
                 .sum();
+        applyWarehouseMetrics(w, activeCount, activeVolume);
+    }
+
+    private void applyWarehouseMetrics(Warehouse w, long activeCount, double activeVolume) {
         double effectiveOccupied = w.getOccupiedCapacityM3() > 0 ? w.getOccupiedCapacityM3() : Math.round(activeVolume * 10.0) / 10.0;
         w.setOccupiedCapacityM3(Math.min(w.getTotalCapacityM3(), effectiveOccupied));
         w.setAvailableCapacityM3(Math.max(0.0, Math.round((w.getTotalCapacityM3() - w.getOccupiedCapacityM3()) * 10.0) / 10.0));

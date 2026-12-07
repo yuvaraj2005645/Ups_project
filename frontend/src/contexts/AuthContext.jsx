@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { authService } from "../services/authService";
+import { clearApiCache } from "../services/apiCache";
 
 export const AuthContext = createContext(void 0);
 
@@ -73,6 +74,7 @@ export const AuthProvider = ({ children }) => {
       if (res?.twoFactorRequired && !res?.token) {
         return res;
       }
+      clearApiCache();
       clearAllSessionStorage();
       const targetStorage = rememberMe ? localStorage : sessionStorage;
       targetStorage.setItem("fleetops_token", res.token);
@@ -89,6 +91,7 @@ export const AuthProvider = ({ children }) => {
     if (token) {
       authService.logout?.()?.catch(() => {});
     }
+    clearApiCache();
     setToken(null);
     setUser(null);
     clearAllSessionStorage();

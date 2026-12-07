@@ -41,6 +41,9 @@ public class VehicleService {
     @Autowired(required = false)
     private DriverRepository driverRepository;
 
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
+
     public void assertDriverCanAccessVehicle(String vehicleId, UserDetails userDetails) {
         if (userDetails == null) return;
         boolean isDriver = userDetails.getAuthorities().stream()
@@ -205,13 +208,27 @@ public class VehicleService {
 
     @Transactional(readOnly = true)
     public List<Vehicle> getAvailableVehicles() {
-        Set<String> busyVehicleIds = routeRepository == null ? Set.of() : routeRepository
-                .findByStatusIn(List.of(RouteStatus.ACTIVE, RouteStatus.PLANNED)).stream()
-                .map(Route::getVehicleId)
-                .filter(id -> id != null && !id.isBlank())
-                .collect(Collectors.toSet());
+        List<RouteStatus> openStatuses = List.of(RouteStatus.ACTIVE, RouteStatus.PLANNED);
+        final Set<String> busyVehicleIds;
+        final List<Vehicle> available;
 
-        return vehicleRepository.findByStatus(VehicleStatus.AVAILABLE).stream()
+        if (performanceQuerySupport != null && routeRepository != null) {
+            var busyFuture = performanceQuerySupport.supplyAsync(
+                    () -> routeRepository.findDistinctVehicleIdsByStatusIn(openStatuses));
+            var availFuture = performanceQuerySupport.supplyAsync(
+                    () -> vehicleRepository.findByStatus(VehicleStatus.AVAILABLE));
+            Set<String> resolvedBusy = busyFuture.join();
+            busyVehicleIds = resolvedBusy != null ? resolvedBusy : Set.of();
+            available = availFuture.join();
+        } else {
+            Set<String> resolvedBusy = routeRepository == null
+                    ? Set.of()
+                    : routeRepository.findDistinctVehicleIdsByStatusIn(openStatuses);
+            busyVehicleIds = resolvedBusy != null ? resolvedBusy : Set.of();
+            available = vehicleRepository.findByStatus(VehicleStatus.AVAILABLE);
+        }
+
+        return available.stream()
                 .filter(v -> !busyVehicleIds.contains(v.getId()))
                 .collect(Collectors.toList());
     }

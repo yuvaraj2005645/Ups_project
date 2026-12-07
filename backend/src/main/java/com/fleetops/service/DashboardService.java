@@ -44,6 +44,27 @@ public class DashboardService {
     @Autowired(required = false)
     private AuditLogRepository auditLogRepository;
 
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
+
+    private List<Driver> loadDriversLean() {
+        return performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDriverSummaries(false)
+                : drivers.findAll();
+    }
+
+    private List<Delivery> loadDeliveriesLean() {
+        return performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDeliverySummaries()
+                : deliveries.findAll();
+    }
+
+    private List<Route> loadRoutesWithStopsLean() {
+        return performanceQuerySupport != null
+                ? performanceQuerySupport.findAllRoutesWithStops()
+                : routes.findAll();
+    }
+
     public DashboardOverviewResponse getOverview() {
         return getOverview(null, null, null, false);
     }
@@ -61,13 +82,39 @@ public class DashboardService {
                 ? resolveAnalyticsWindow(range, from, to, RANGE_ALL)
                 : resolveOverviewWindow(range);
 
-        List<Shipment> allShipments = shipments.findAll();
-        List<Shipment> shipmentList = filterShipmentsByWindow(allShipments, window);
+        final List<Shipment> allShipments;
+        final List<Vehicle> vehicleList;
+        final List<Driver> driverList;
+        final List<Route> routeList;
+        final List<Delivery> allDeliveries;
+        final List<User> pendingUsers;
 
-        List<Vehicle> vehicleList = vehicles.findAll();
-        List<Driver> driverList = drivers.findAll();
-        List<Route> routeList = routes.findAll();
-        List<Delivery> allDeliveries = deliveries.findAll();
+        if (performanceQuerySupport != null) {
+            var shipmentsFuture = performanceQuerySupport.supplyAsync(shipments::findAll);
+            var vehiclesFuture = performanceQuerySupport.supplyAsync(vehicles::findAll);
+            var driversFuture = performanceQuerySupport.supplyAsync(() -> performanceQuerySupport.findAllDriverSummaries(false));
+            var routesFuture = performanceQuerySupport.supplyAsync(performanceQuerySupport::findAllRoutesWithStops);
+            var deliveriesFuture = performanceQuerySupport.supplyAsync(performanceQuerySupport::findAllDeliverySummaries);
+            var pendingFuture = includeAdminApprovals
+                    ? performanceQuerySupport.supplyAsync(this::getPendingUsersStream)
+                    : java.util.concurrent.CompletableFuture.completedFuture(Collections.<User>emptyList());
+
+            allShipments = shipmentsFuture.join();
+            vehicleList = vehiclesFuture.join();
+            driverList = driversFuture.join();
+            routeList = routesFuture.join();
+            allDeliveries = deliveriesFuture.join();
+            pendingUsers = pendingFuture.join();
+        } else {
+            allShipments = shipments.findAll();
+            vehicleList = vehicles.findAll();
+            driverList = drivers.findAll();
+            routeList = routes.findAll();
+            allDeliveries = deliveries.findAll();
+            pendingUsers = includeAdminApprovals ? getPendingUsersStream() : Collections.emptyList();
+        }
+
+        List<Shipment> shipmentList = filterShipmentsByWindow(allShipments, window);
         List<Delivery> deliveryList = filterDeliveriesByWindow(allDeliveries, window);
 
         Map<String, Driver> driverById = mapDriversById(driverList);
@@ -174,7 +221,6 @@ public class DashboardService {
 
         List<Map<String, Object>> recentActivity = buildRecentActivity(allShipments, allDeliveries, routeList);
         List<Map<String, Object>> pendingActions = buildPendingActions(allShipments, vehicleList, routeList, allDeliveries);
-        List<User> pendingUsers = includeAdminApprovals ? getPendingUsersStream() : Collections.emptyList();
 
         return DashboardOverviewResponse.builder()
                 .totalShipments(shipmentList.size())
@@ -272,7 +318,7 @@ public class DashboardService {
     ) {
         DateWindow window = resolveAnalyticsWindow(range, from, to, RANGE_WEEK);
         List<Shipment> allShipments = shipments.findAll();
-        List<Delivery> allDeliveries = deliveries.findAll();
+        List<Delivery> allDeliveries = loadDeliveriesLean();
 
         List<Shipment> matchingBaseShipments = allShipments.stream()
                 .filter(s -> isBlankOrAll(statusFilter) || (s.getStatus() != null && statusFilter.equals(s.getStatus().name())))
@@ -422,8 +468,8 @@ public class DashboardService {
         String effectiveRange = (range == null || range.isBlank()) ? RANGE_HALF_YEAR : range;
         DateWindow window = resolveAnalyticsWindow(effectiveRange, from, to, RANGE_HALF_YEAR);
 
-        Map<String, Driver> driverById = mapDriversById(drivers.findAll());
-        List<Delivery> allDeliveries = deliveries.findAll();
+        Map<String, Driver> driverById = mapDriversById(loadDriversLean());
+        List<Delivery> allDeliveries = loadDeliveriesLean();
 
         List<Delivery> filtered = filterDeliveriesByWindow(allDeliveries, window).stream()
                 .filter(d -> isBlankOrAll(statusFilter) || (d.getStatus() != null && statusFilter.equals(d.getStatus().name())))
@@ -543,8 +589,8 @@ public class DashboardService {
             String search
     ) {
         List<Vehicle> allVehicles = vehicles.findAll();
-        Map<String, Driver> driverById = mapDriversById(drivers.findAll());
-        List<Route> allRoutes = routes.findAll();
+        Map<String, Driver> driverById = mapDriversById(loadDriversLean());
+        List<Route> allRoutes = loadRoutesWithStopsLean();
         Map<String, Route> routeByVehicle = mapPrimaryRouteByVehicle(allRoutes);
 
         List<Vehicle> filtered = allVehicles.stream()
@@ -611,13 +657,13 @@ public class DashboardService {
         DateWindow window = resolveAnalyticsWindow(effectiveRange, from, to, RANGE_ALL);
         boolean periodScoped = window.startDate() != null || window.endDate() != null;
 
-        List<Driver> filteredDrivers = drivers.findAll().stream()
+        List<Driver> filteredDrivers = loadDriversLean().stream()
                 .filter(d -> isBlankOrAll(statusFilter) || (d.getStatus() != null && statusFilter.equals(d.getStatus().name())))
                 .filter(d -> matchesDriverSearch(d, search))
                 .toList();
 
         List<Delivery> windowDeliveries = periodScoped
-                ? filterDeliveriesByWindow(deliveries.findAll(), window)
+                ? filterDeliveriesByWindow(loadDeliveriesLean(), window)
                 : Collections.emptyList();
         Map<String, List<Delivery>> deliveriesByDriver = windowDeliveries.stream()
                 .filter(d -> d.getDriverId() != null)
@@ -688,10 +734,10 @@ public class DashboardService {
         String effectiveRange = (range == null || range.isBlank()) ? RANGE_ALL : range;
         DateWindow window = resolveAnalyticsWindow(effectiveRange, from, to, RANGE_ALL);
 
-        Map<String, Driver> driverById = mapDriversById(drivers.findAll());
+        Map<String, Driver> driverById = mapDriversById(loadDriversLean());
         Map<String, Vehicle> vehicleById = mapVehiclesById(vehicles.findAll());
 
-        List<Route> filtered = filterRoutesByWindow(routes.findAll(), window).stream()
+        List<Route> filtered = filterRoutesByWindow(loadRoutesWithStopsLean(), window).stream()
                 .filter(r -> isBlankOrAll(statusFilter) || (r.getStatus() != null && statusFilter.equals(r.getStatus().name())))
                 .filter(r -> isBlankOrAll(driverId) || driverId.equals(r.getDriverId()))
                 .filter(r -> matchesRouteSearch(r, driverById, vehicleById, search))

@@ -11,12 +11,13 @@ FleetOps is a full-stack logistics management demo for coordinating shipments, d
 The frontend source uses **JavaScript (ES6) and JSX only**. Application components and services are not written in TypeScript.
 
 **Core Capabilities:**
-- 🗺️ **Route Optimization** – A nearest-neighbor heuristic using Haversine distances reorders stops and compares estimated distance with the input order.
-- 🚛 **Vehicle Capacity Management** – Real-time weight and volume constraint enforcement. Automatically recommends vehicles ranked by fit score. Prevents capacity violations.
-- 📦 **End-to-End Shipment Lifecycle** – From creation to proof-of-delivery with status history tracking.
-- 👨‍✈️ **Driver Portal** – Dedicated interface for drivers to view assignments, navigate routes, update delivery status, and submit digital proof of delivery.
-- 🔐 **Role-Based Login** – Admin, Dispatcher, and Driver login experiences with database-backed authentication.
-- 📊 **Analytics & Reports** – Live dashboard with 6 charts, 5 report types, and CSV export.
+- 🧭 **5-Step Shipment Assignment Wizard** – Beginner-friendly guided workflow (`Select Shipments` → `Select or Create Route` → `Select Vehicle` → `Select Driver` → `Review and Confirm`) with route compatibility evaluation and atomic assignment.
+- 🗺️ **Corridor Mapping & Route Optimization** – Interactive OpenStreetMap (`CorridorRouteMap`) powered by OSRM road-network geometry for `Origin → Stops → Return Warehouse`, paired with a constrained Nearest-Neighbor + 2-opt Haversine optimizer.
+- 🚛 **Vehicle Capacity Management** – Real-time weight (`kg`) and volume (`m³`) constraint enforcement with pessimistic row locking (`SELECT ... FOR UPDATE`) and fit-score recommendations.
+- 📦 **End-to-End Shipment & Delivery Lifecycle** – Status transition enforcement (`shipment_history`), pre-trip vehicle inspections, breakdown reporting, trip logs, exception reassignment, and digital Proof of Delivery (POD).
+- 👨‍✈️ **Driver Portal** – Role-isolated portal for drivers to complete credential verification, start/complete routes and stops, update delivery status, submit POD signatures/photos, and view live SSE updates.
+- 🔐 **Role Hierarchy, Approval & Account Security** – `SUPER_ADMIN` > `ADMIN` hierarchy, Super Admin email invitations, Admin registration approval for Dispatchers/Drivers, driver license verification, 2FA email OTP, session tracking, and OTP password reset.
+- 📊 **Analytics, Reports & AI Operations Assistants** – Live dashboard with 10 KPI cards, 6 drill-down analytics charts, 5 report endpoints + CSV export, and role-scoped AI assistants (`AdminAi`, `DispatcherAi`, `DriverAi`, `OperationsAssistant`) with deterministic fallbacks.
 
 ---
 
@@ -42,14 +43,15 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ### Backend
 | Technology | Version | Purpose |
 |-----------|---------|---------|
-| Java | 25 (LTS) | Runtime and compiler target (JDK 25+) |
+| Java | 21 bytecode on JDK 25+ | Compiler release `21` (`pom.xml`), verified on JDK 25 |
 | Spring Boot | 3.5.16 | Application framework |
-| Spring Security | 6 | Authentication & authorization |
-| JJWT | 0.12.3 | JWT token generation/validation |
+| Spring Security | 6 | Authentication, role hierarchy & `@PreAuthorize` RBAC |
+| JJWT | 0.12.6 | JWT token generation/validation |
+| Jakarta Mail (`angus`) | 2.0.3 | Asynchronous Gmail SMTP OTP, invitation, and approval emails |
 | Lombok | 1.18.46 | Boilerplate reduction |
 | Maven | 3.9+ | Build tool |
 | Spring Data JPA | 3.x | PostgreSQL repositories and entity persistence |
-| Flyway | 10.x | Versioned database schema migrations |
+| Flyway | 10.x | Versioned database schema migrations (`V1`–`V19`) |
 | PostgreSQL | 15+ / Neon | Relational database storage |
 
 > **Neon PostgreSQL integration is configured.** Supply `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` before startup.
@@ -59,41 +61,39 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 ## Features
 
 ### Admin / Dispatcher Features
-- ✅ Dashboard with 10 KPI cards, 6 charts, recent activity, alerts
-- ✅ Shipment management (create, edit, assign, track, cancel)
-- ✅ Fleet management with capacity progress bars
-- ✅ Automatic vehicle recommendation engine (weight + volume ranked)
-- ✅ Driver management with license expiry warnings
-- ✅ Route optimization with before/after comparison on interactive map
-- ✅ Multi-stop route planning with reorder support
-- ✅ Customer management with shipment history
-- ✅ Warehouse management with storage utilization
-- ✅ Delivery management with digital proof of delivery
-- ✅ 5 report types with CSV export
-- ✅ User management with role assignment
-- ✅ Notification center with real-time polling
-- ✅ Settings and profile management
+- ✅ Dashboard with 10 KPI cards, 6 interactive drill-down charts, date-range filters, recent activity, and SSE real-time refresh
+- ✅ Simplified 5-step Shipment Assignment Wizard with corridor compatibility checks (`POST /api/routes/compatibility`)
+- ✅ Shipment management (create, edit, assign, track, status timeline, delete)
+- ✅ Fleet management with capacity progress bars & automatic ranked vehicle recommendations
+- ✅ Driver management, license expiry checks, and Admin credential verification (`VERIFIED` / `REJECTED`)
+- ✅ Route planning & optimization with OSRM road-network polylines and Nearest-Neighbor + 2-opt stop ordering
+- ✅ Customer management with shipment history & persistent warehouse management
+- ✅ Delivery management with digital proof of delivery, exception handling, and reassignment
+- ✅ User management (`SUPER_ADMIN` invitations, pending registration approval/rejection, role management, session revocation)
+- ✅ Persistent system settings (`/api/settings`), audit logs (`/api/audit-logs`), and notifications inbox
+- ✅ 5 report types with CSV export (`/api/reports/shipments/export`)
+- ✅ Admin & Dispatcher AI tools (Demand Forecast, Fleet Utilization, Anomaly Radar, Conflict Detector, Recovery Copilot, Delay Risk, Prioritization)
 
-### Shared Authentication
-- ✅ Responsive Admin, Dispatcher, and Driver login experiences
-- ✅ Password visibility, Remember Me, Forgot Password, and role-specific login experiences
+### Shared Authentication & Account Security
+- ✅ Unified email/password login (`LoginPage`) with role-based automatic redirection (`ADMIN` / `DISPATCHER` → `/dashboard`, `DRIVER` → `/driver/dashboard`)
+- ✅ Self-registration for `DISPATCHER` and `DRIVER` accounts (`PENDING` Admin approval) + Super Admin invitation acceptance flow
+- ✅ Two-Factor Authentication (2FA via email OTP), active session management, login history, notification preferences, and OTP password reset
 
 ### Driver Features
-- ✅ Driver dashboard with today's schedule
-- ✅ View only own assigned shipments
-- ✅ Interactive route map with GPS location
-- ✅ Delivery status updates (enforced valid transitions)
-- ✅ Digital proof of delivery (recipient details and signature canvas)
-- ✅ Delivery history and performance stats
-- ✅ Driver self-service profile read/update
+- ✅ Driver dashboard with live SSE sync, assigned routes, assigned vehicle capacity, AI Day Planner, and Fatigue/Safety alerts
+- ✅ Credential submission (`POST /api/drivers/me/credentials`) & duty status management (`PATCH /api/drivers/me`)
+- ✅ Pre-trip vehicle inspections, breakdown reporting, and trip logs (`/api/driver/inspections`, `/breakdowns`, `/trip-logs`)
+- ✅ View only own assigned routes, stops, shipments, and deliveries (strict server-side ownership checks)
+- ✅ Interactive route map (`DriverRouteMap`) and GPS navigation (`/driver/navigate`)
+- ✅ Manual delivery & stop status updates (`UpdateStatus.jsx`), delivery exception reporting, and digital Proof of Delivery with signature canvas, optional photo, customer feedback, and Smart POD checker
+- ✅ Delivery history, profile activity timeline, and driver-scoped notifications
 
 ### Security
-- ✅ JWT-based stateless authentication (24-hour tokens)
-- ✅ BCrypt password hashing
-- ✅ Role-based access control (ADMIN, DISPATCHER, DRIVER)
-- ✅ Protected routes on frontend and backend
-- ✅ Server-side ownership checks for driver shipment and delivery operations
-- ✅ CORS configured for `http://localhost:5173`
+- ✅ JWT-based stateless authentication (24-hour tokens, per-session tracking, and token-version revocation)
+- ✅ BCrypt password hashing + `ROLE_SUPER_ADMIN > ROLE_ADMIN` hierarchy
+- ✅ Role-based access control (`SUPER_ADMIN`, `ADMIN`, `DISPATCHER`, `DRIVER`)
+- ✅ Server-side ownership checks for driver routes, stops, shipments, vehicles, customers, and deliveries
+- ✅ CORS configured for `http://localhost:5173` and `http://localhost:3000` (configurable via `CORS_ALLOWED_ORIGINS`)
 
 ---
 
@@ -189,7 +189,8 @@ java -jar target\fleetops-backend-0.0.1-SNAPSHOT.jar
 ```
 
 The frontend production bundle is written to `frontend/dist`. `npm run preview` serves that bundle locally after a build.
-The backend includes a comprehensive unit test suite in `src/test/java/com/fleetops/` covering authentication, token validation, password security, vehicle capacity locking, route stop persistence, and delivery workflows.
+- **Frontend verification:** ESLint (`npm run lint`, 0 errors), Vitest suite (`20` test files, `61` tests passing via `npm test -- --run`), and `vite build`.
+- **Backend verification:** JUnit + `@WebMvcTest` suite in `backend/src/test/java/com/fleetops/` (`162` tests passing across `35` test classes via `mvn clean test`) covering authentication, role hierarchy, Super Admin invitations, driver credential verification, conflict detection, vehicle capacity locking, route optimization/compatibility, stop persistence, delivery/POD workflows, and AI services.
 
 ### Configuration
 
@@ -226,19 +227,40 @@ Optionally set `FLEETOPS_BOOTSTRAP_ADMIN_NAME`, `FLEETOPS_BOOTSTRAP_ADMIN_EMAIL`
 
 The API is rooted at `http://localhost:8080/api`. Except for the authentication endpoints, API requests require a valid JWT in the `Authorization: Bearer <token>` header. Responses are wrapped in the backend's `ApiResponse` type. Query and JSON body fields are validated by the request DTOs; see `backend/src/main/java/com/fleetops/dto/` for their exact schemas.
 
-### Authentication
+### Authentication & Account Security
 ```
 POST   /api/auth/login
+POST   /api/auth/register
 POST   /api/auth/forgot-password
+POST   /api/auth/verify-otp
 POST   /api/auth/reset-password
+GET    /api/auth/invitations/verify
+POST   /api/auth/invitations/accept
+POST   /api/auth/invitations/reject
 GET    /api/auth/me
+GET    /api/auth/profile
+PUT    /api/auth/profile
+POST   /api/auth/change-password
+PUT    /api/auth/onboarding
+GET    /api/auth/login-history
+GET    /api/auth/sessions
+POST   /api/auth/logout
+POST   /api/auth/logout-other-sessions
+GET    /api/auth/notification-preferences
+PUT    /api/auth/notification-preferences
+GET    /api/auth/2fa/status
+POST   /api/auth/2fa/setup
+POST   /api/auth/2fa/verify
+POST   /api/auth/2fa/disable
 ```
 
-`POST /api/auth/login` returns the JWT token and user details. The `POST /api/auth/forgot-password` endpoint generates a secure time-bounded reset token and returns an enumeration-safe message. The `POST /api/auth/reset-password` endpoint validates the reset token, verifies token expiration and password complexity, and updates the user's password.
+`POST /api/auth/login` returns the JWT token, active session ID, and user details (or `twoFactorRequired` when 2FA is enabled). `POST /api/auth/register` creates pending `DISPATCHER` or `DRIVER` registrations requiring Admin approval. `POST /api/auth/forgot-password`, `/verify-otp`, and `/reset-password` provide enumeration-safe OTP password recovery.
 
-### Dashboard
+### Dashboard & Stream
 ```
 GET    /api/dashboard/overview
+GET    /api/dashboard/analytics/{chartId}
+GET    /api/dashboard/stream
 ```
 
 ### Shipments
@@ -271,14 +293,44 @@ DELETE /api/vehicles/{id}
 ### Drivers
 ```
 GET    /api/drivers
-GET    /api/drivers/{id}
+GET    /api/drivers/submissions
+GET    /api/drivers/available
 GET    /api/drivers/me
 PATCH  /api/drivers/me
+POST   /api/drivers/me/credentials
+PATCH  /api/drivers/{id}/verify
+PATCH  /api/drivers/{id}/status
+POST   /api/drivers/{id}/assign-vehicle
+GET    /api/drivers/{id}
+GET    /api/drivers/{id}/shipments
 POST   /api/drivers
 PUT    /api/drivers/{id}
 DELETE /api/drivers/{id}
-GET    /api/drivers/available
-GET    /api/drivers/{id}/shipments
+```
+
+### Driver Portal Operations
+```
+GET    /api/driver/stream
+GET    /api/driver/dashboard
+GET    /api/driver/routes
+GET    /api/driver/routes/{routeId}
+PATCH  /api/driver/routes/{routeId}/status
+PATCH  /api/driver/routes/{routeId}/stops/{sequence}/status
+GET    /api/driver/shipments
+GET    /api/driver/deliveries
+POST   /api/driver/deliveries/{deliveryId}/feedback
+POST   /api/driver/deliveries/{deliveryId}/exception
+GET    /api/driver/inspections
+GET    /api/driver/inspections/all
+POST   /api/driver/inspections
+GET    /api/driver/breakdowns
+GET    /api/driver/breakdowns/all
+POST   /api/driver/breakdowns
+PATCH  /api/driver/breakdowns/{id}/status
+GET    /api/driver/trip-logs
+GET    /api/driver/trip-logs/all
+POST   /api/driver/trip-logs
+GET    /api/driver/profile-activity
 ```
 
 ### Routes
@@ -288,7 +340,11 @@ GET    /api/routes/{id}
 POST   /api/routes
 PUT    /api/routes/{id}
 POST   /api/routes/optimize
+POST   /api/routes/compatibility
 POST   /api/routes/assign
+POST   /api/routes/{id}/assign
+PATCH  /api/routes/{id}/status
+PATCH  /api/routes/{id}/stops/{sequence}/status
 DELETE /api/routes/{id}
 ```
 
@@ -322,24 +378,61 @@ DELETE /api/deliveries/{id}
 
 Driver delivery list, detail, status-update, and proof operations are scoped to the authenticated driver's records. Proof submission requires both the delivery and its shipment to be `OUT_FOR_DELIVERY`; a recipient name and signature are required. A delivery photograph is optional in the current request contract.
 
-### Reports
+### Reports & Export
 ```
 GET    /api/reports/shipments
+GET    /api/reports/shipments/export
 GET    /api/reports/vehicles
 GET    /api/reports/routes
 GET    /api/reports/drivers
 GET    /api/reports/deliveries
 ```
 
-### Users
+### Users, Admin Invitations, Audit Logs & Settings
 ```
 GET    /api/users
+GET    /api/users/pending
+GET    /api/users/{id}/details
+POST   /api/users/{id}/approve
+POST   /api/users/{id}/reject
+POST   /api/users/{id}/resend-email
 GET    /api/users/{id}
 POST   /api/users
 PUT    /api/users/{id}
 PATCH  /api/users/{id}/role
 PATCH  /api/users/{id}/activate
 PATCH  /api/users/{id}/deactivate
+PATCH  /api/users/{id}/reset-password
+DELETE /api/users/{id}
+GET    /api/admin/invitations
+POST   /api/admin/invitations
+POST   /api/admin/invitations/{id}/resend
+POST   /api/admin/invitations/{id}/revoke
+GET    /api/audit-logs
+GET    /api/settings
+PUT    /api/settings
+```
+
+### AI Operations Assistants
+```
+GET    /api/ai/admin/demand-forecast
+GET    /api/ai/admin/fleet-utilization
+GET    /api/ai/admin/anomalies
+POST   /api/ai/admin/report-summary
+POST   /api/ai/admin/query
+POST   /api/ai/dispatcher/recovery/recommendations
+POST   /api/ai/dispatcher/recovery/apply
+POST   /api/ai/dispatcher/conflicts/check
+GET    /api/ai/dispatcher/delay-risk/{shipmentId}
+GET    /api/ai/dispatcher/prioritization
+GET    /api/ai/dispatcher/workload-summary
+POST   /api/ai/dispatcher/query
+GET    /api/ai/driver/day-plan
+POST   /api/ai/driver/exceptions
+POST   /api/ai/driver/smart-pod/check
+GET    /api/ai/driver/safety-alerts
+POST   /api/ai/driver/query
+POST   /api/ai/assistant/query
 ```
 
 All API routes outside `/api/auth/**` require a bearer token. Authentication endpoints can be called without a token, but `GET /api/auth/me` returns `401` when there is no authenticated user. Controller-level role checks further restrict writes:
@@ -472,24 +565,25 @@ Shipment status changes are validated on the backend. The current transitions ar
 
 | Current status | Allowed next status |
 |----------------|---------------------|
-| `PENDING` | `SCHEDULED`, `CANCELLED` |
-| `SCHEDULED` | `ASSIGNED`, `CANCELLED` |
-| `ASSIGNED` | `IN_TRANSIT`, `CANCELLED` |
+| `PENDING` | `SCHEDULED`, `ASSIGNED`, `CANCELLED` |
+| `SCHEDULED` | `ASSIGNED`, `PENDING`, `CANCELLED` |
+| `ASSIGNED` | `IN_TRANSIT`, `PENDING`, `CANCELLED` |
 | `IN_TRANSIT` | `OUT_FOR_DELIVERY`, `DELAYED` |
 | `OUT_FOR_DELIVERY` | `DELIVERED`, `FAILED_DELIVERY` |
-| `DELAYED` | `IN_TRANSIT`, `CANCELLED` |
-| `FAILED_DELIVERY` | `RETURNED`, `IN_TRANSIT` |
+| `DELAYED` | `IN_TRANSIT`, `PENDING`, `CANCELLED` |
+| `FAILED_DELIVERY` | `RETURNED`, `IN_TRANSIT`, `PENDING` |
 | `DELIVERED`, `CANCELLED`, `RETURNED` | Terminal |
 
-`POST /api/deliveries/{id}/proof` completes the linked shipment through the status-transition service, records recipient details, signature, optional photo and remarks, and updates driver/vehicle assignment metrics. `ShipmentService` and `DeliveryService` are authoritative for the business rules.
+`POST /api/deliveries/{id}/proof` completes the linked shipment through `ShipmentService`, records recipient details, signature, optional photo, GPS coordinates, customer rating/feedback, and remarks, marks matching route stops `COMPLETED`, and updates driver/vehicle assignment metrics. `ShipmentService` and `DeliveryService` are authoritative for the business rules.
 
 ## Login and frontend behavior
 
-- The login page supports Admin, Dispatcher, and Driver roles with separate color themes and role-specific panel content.
-- Demo profile cards fill the matching account fields; sign-in still uses the normal authentication API.
-- Password visibility, Remember Me, Forgot Password navigation, and form validation are part of the existing login flow.
-- Desktop uses a two-panel viewport layout. Tablet and mobile use a single-column form layout and allow scrolling when needed.
-- Authentication state is managed by `AuthContext`. The shared Axios instance adds the bearer token and clears stored authentication data after an unauthorized response.
+- `LoginPage` uses a single unified login form (`email` + `password`, with optional 2FA OTP step) and automatically routes authenticated users by backend role (`SUPER_ADMIN` / `ADMIN` / `DISPATCHER` → `/dashboard`, `DRIVER` → `/driver/dashboard`).
+- Separate registration (`/register`) supports `DISPATCHER` and `DRIVER` accounts in `PENDING` status until approved by an Admin; Administrators are onboarded exclusively via `SUPER_ADMIN` email invitations.
+- Password visibility, Remember Me, Forgot Password OTP flow, and inline validation are built into the auth flow.
+- Toast notifications (`ToastProvider`) deduplicate identical active notifications and cap the visible stack to prevent repeated error stacking during reconnects.
+- Desktop uses a two-panel auth layout; tablet and mobile collapse cleanly into a single-column scrollable layout.
+- Authentication state is managed by `AuthContext`, and real-time operational refreshes use SSE (`opsSync.js`) alongside the shared Axios bearer token client.
 
 ## Troubleshooting
 

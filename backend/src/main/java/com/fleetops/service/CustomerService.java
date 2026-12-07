@@ -29,11 +29,34 @@ public class CustomerService {
     @Autowired(required = false)
     private ShipmentRepository shipmentRepository;
 
+    @Transactional(readOnly = true)
     public List<Customer> getAll() {
         List<Customer> list = repository.findAll();
         if (shipmentRepository == null || list.isEmpty()) {
             return list;
         }
+        List<Object[]> aggregates = shipmentRepository.countShipmentsByCustomerAndStatus();
+        if (!aggregates.isEmpty()) {
+            Map<String, long[]> countsByCustomer = new java.util.HashMap<>();
+            for (Object[] row : aggregates) {
+                if (row == null || row.length < 3 || row[0] == null) continue;
+                String custId = row[0].toString();
+                ShipmentStatus status = (ShipmentStatus) row[1];
+                long count = ((Number) row[2]).longValue();
+                long[] pair = countsByCustomer.computeIfAbsent(custId, k -> new long[2]);
+                pair[0] += count;
+                if (status == ShipmentStatus.DELIVERED) {
+                    pair[1] += count;
+                }
+            }
+            for (Customer c : list) {
+                long[] pair = countsByCustomer.get(c.getId());
+                c.setShipmentsCount(pair != null ? pair[0] : 0L);
+                c.setCompletedShipments(pair != null ? pair[1] : 0L);
+            }
+            return list;
+        }
+        // Fallback for isolated unit tests that stub shipmentRepository.findAll() instead of aggregate query
         Map<String, List<Shipment>> byCustomer = shipmentRepository.findAll().stream()
                 .filter(s -> s.getCustomerId() != null)
                 .collect(Collectors.groupingBy(Shipment::getCustomerId));

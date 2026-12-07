@@ -56,6 +56,9 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AccountSecurityService accountSecurityService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fleetops.security.AuthLookupCache authLookupCache;
+
     @Value("${fleetops.auth.otp-expiry-minutes:5}")
     private int otpExpiryMinutes = 5;
 
@@ -413,6 +416,9 @@ public class AuthService {
         user.setResetPasswordExpiresAt(null);
         user.revokeTokens();
         userRepository.save(user);
+        if (authLookupCache != null) {
+            authLookupCache.evictUser(user.getId(), user.getEmail());
+        }
 
         if (accountSecurityService != null) {
             accountSecurityService.revokeAllUserSessions(user.getId());
@@ -452,6 +458,9 @@ public class AuthService {
         user.setUpdatedAt(LocalDateTime.now());
         user.revokeTokens();
         userRepository.save(user);
+        if (authLookupCache != null) {
+            authLookupCache.evictUser(user.getId(), user.getEmail());
+        }
 
         if (accountSecurityService != null) {
             accountSecurityService.revokeAllUserSessions(user.getId());

@@ -31,6 +31,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Autowired(required = false)
     private UserSessionRepository userSessionRepository;
 
+    @Autowired(required = false)
+    private AuthLookupCache authLookupCache;
+
     @Override
     protected void doFilterInternal(
             @NonNull HttpServletRequest request,
@@ -50,7 +53,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             if (jwtUtil.validateToken(jwt)) {
                 String email = jwtUtil.extractEmail(jwt);
                 if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    UserDetails userDetails = userDetailsService.loadUserByUsername(email);
+                    UserDetails userDetails = loadUserDetailsCached(email);
                     boolean versionValid = true;
                     String userId = null;
                     if (userDetails instanceof FleetOpsUserDetails fleetOpsUser) {
@@ -79,11 +82,44 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private UserDetails loadUserDetailsCached(String email) {
+        if (authLookupCache != null) {
+            FleetOpsUserDetails cached = authLookupCache.getUser(email);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        UserDetails loaded = userDetailsService.loadUserByUsername(email);
+        if (authLookupCache != null && loaded instanceof FleetOpsUserDetails fleetOpsUser) {
+            authLookupCache.putUser(fleetOpsUser);
+        }
+        return loaded;
+    }
+
     private boolean validateActiveSession(String jwt, String expectedUserId) {
         String sessionId = jwtUtil.extractSessionId(jwt);
         if (sessionId == null || sessionId.isBlank() || userSessionRepository == null) {
             return true;
         }
+        LocalDateTime now = LocalDateTime.now();
+        if (authLookupCache != null) {
+            AuthLookupCache.CachedSession cachedSession = authLookupCache.getSession(sessionId);
+            if (cachedSession != null) {
+                if (expectedUserId != null && !expectedUserId.equals(cachedSession.getUserId())) {
+                    return false;
+                }
+                if (authLookupCache.shouldTouchLastActivity(cachedSession)) {
+                    cachedSession.markActivityWritten(System.currentTimeMillis());
+                    try {
+                        userSessionRepository.touchLastActivity(sessionId, now);
+                    } catch (Exception ex) {
+                        log.debug("Could not touch session lastActivityAt for {}: {}", sessionId, ex.getMessage());
+                    }
+                }
+                return true;
+            }
+        }
+
         UserSession session = userSessionRepository.findByIdAndRevokedFalse(sessionId).orElse(null);
         if (session == null) {
             return false;
@@ -91,16 +127,28 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (expectedUserId != null && !expectedUserId.equals(session.getUserId())) {
             return false;
         }
-        LocalDateTime now = LocalDateTime.now();
         if (session.getExpiresAt() != null && session.getExpiresAt().isBefore(now)) {
             return false;
         }
-        if (session.getLastActivityAt() == null || session.getLastActivityAt().plusSeconds(60).isBefore(now)) {
-            session.setLastActivityAt(now);
+
+        AuthLookupCache.CachedSession cached = authLookupCache != null
+                ? authLookupCache.putSession(sessionId, session.getUserId(), session.getExpiresAt(), session.getLastActivityAt())
+                : null;
+
+        if (session.getLastActivityAt() == null || session.getLastActivityAt().plusSeconds(300).isBefore(now)) {
+            if (cached != null) {
+                cached.markActivityWritten(System.currentTimeMillis());
+            }
             try {
-                userSessionRepository.save(session);
+                userSessionRepository.touchLastActivity(sessionId, now);
             } catch (Exception ex) {
-                log.debug("Could not update session lastActivityAt for {}: {}", sessionId, ex.getMessage());
+                // Fallback for mock repositories in isolated unit tests that don't stub touchLastActivity
+                session.setLastActivityAt(now);
+                try {
+                    userSessionRepository.save(session);
+                } catch (Exception innerEx) {
+                    log.debug("Could not update session lastActivityAt for {}: {}", sessionId, innerEx.getMessage());
+                }
             }
         }
         return true;

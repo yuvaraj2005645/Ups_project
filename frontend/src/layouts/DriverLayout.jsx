@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../hooks/useNotifications";
+import { LoadingSpinner } from "../components/LoadingSpinner";
+import { prefetchRoute, prefetchPortalModules } from "../utils/routePrefetch";
 
 export const DriverLayout = () => {
   const { user, logout } = useAuth();
@@ -44,7 +46,9 @@ export const DriverLayout = () => {
     setIsTabletSidebarExpanded(false);
   }, [location.pathname]);
 
-  const navItems = [
+  useEffect(() => prefetchPortalModules("driver"), []);
+
+  const navItems = useMemo(() => [
     { label: "Driver Dashboard", path: "/driver/dashboard", icon: LayoutDashboard },
     { label: "My Shipments", path: "/driver/shipments", icon: Package },
     { label: "My Route", path: "/driver/route", icon: Map },
@@ -54,7 +58,7 @@ export const DriverLayout = () => {
     { label: "Delivery History", path: "/driver/history", icon: History },
     { label: "Notifications", path: "/driver/notifications", icon: Bell, badge: unreadCount },
     { label: "My Profile", path: "/driver/profile", icon: User }
-  ];
+  ], [unreadCount]);
 
   const handleLogout = () => {
     logout();
@@ -145,6 +149,8 @@ export const DriverLayout = () => {
                 to={item.path}
                 title={item.label}
                 aria-label={item.label}
+                onMouseEnter={() => prefetchRoute(item.path)}
+                onFocus={() => prefetchRoute(item.path)}
                 onClick={() => {
                   setIsMobileMenuOpen(false);
                   setIsTabletSidebarExpanded(false);
@@ -363,7 +369,9 @@ export const DriverLayout = () => {
             isMobileMenuOpen ? "overflow-hidden" : "overflow-y-auto"
           }`}
         >
-          <Outlet />
+          <Suspense fallback={<div className="py-12"><LoadingSpinner message="Loading page..." /></div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearApiCache } from "./apiCache";
 
 const getStoredToken = () =>
   localStorage.getItem("fleetops_token") || sessionStorage.getItem("fleetops_token");
@@ -44,6 +45,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
+      clearApiCache();
       clearStoredSession();
       const pathname = window.location.pathname;
       if (!PUBLIC_AUTH_PATHS.some((p) => pathname.startsWith(p))) {

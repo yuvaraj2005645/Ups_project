@@ -43,6 +43,15 @@ public class UserService {
     @Autowired(required = false)
     private com.fleetops.repository.UserSessionRepository userSessionRepository;
 
+    @Autowired(required = false)
+    private com.fleetops.security.AuthLookupCache authLookupCache;
+
+    private void evictAuthCache(User user) {
+        if (authLookupCache != null && user != null) {
+            authLookupCache.evictUser(user.getId(), user.getEmail());
+        }
+    }
+
     private record ActorContext(boolean authenticated, boolean superAdmin, String actorId, String actorEmail) {
     }
 
@@ -154,6 +163,7 @@ public class UserService {
         user.setUpdatedAt(now);
 
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
 
         if (notificationService != null) {
             notificationService.addNotification(
@@ -203,6 +213,7 @@ public class UserService {
         user.revokeTokens();
 
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
 
         if (saved.getRole() == Role.DRIVER && driverRepository != null) {
             driverRepository.findByUserId(saved.getId())
@@ -303,6 +314,7 @@ public class UserService {
                 .build();
 
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         if (saved.getRole() == Role.DRIVER) {
             ensureLinkedDriverProfile(saved);
         }
@@ -364,6 +376,7 @@ public class UserService {
         user.setUpdatedAt(LocalDateTime.now());
 
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         if (saved.getRole() == Role.DRIVER && driverRepository != null) {
             driverRepository.findByUserId(saved.getId())
                     .or(() -> driverRepository.findByEmailIgnoreCase(saved.getEmail()))
@@ -401,6 +414,7 @@ public class UserService {
             userSessionRepository.revokeAllSessions(user.getId(), LocalDateTime.now());
         }
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         if (role == Role.DRIVER) {
             ensureLinkedDriverProfile(saved);
         }
@@ -417,6 +431,7 @@ public class UserService {
         user.setActive(true);
         user.setUpdatedAt(LocalDateTime.now());
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         String action = user.getRole() != null && user.getRole().isAdminLevel() ? "ADMIN_ACTIVATED" : "USER_ACTIVATED";
         auditLogService.recordCurrent(action, "USER", id,
                 "Account activated for " + user.getEmail() + " (" + user.getRole() + ")");
@@ -435,6 +450,7 @@ public class UserService {
             userSessionRepository.revokeAllSessions(user.getId(), LocalDateTime.now());
         }
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         String action = user.getRole() != null && user.getRole().isAdminLevel() ? "ADMIN_DEACTIVATED" : "USER_DEACTIVATED";
         auditLogService.recordCurrent(action, "USER", id,
                 "Account suspended/deactivated for " + user.getEmail() + " (" + user.getRole() + ")");
@@ -455,6 +471,7 @@ public class UserService {
             userSessionRepository.revokeAllSessions(user.getId(), LocalDateTime.now());
         }
         User saved = userRepository.save(user);
+        evictAuthCache(saved);
         auditLogService.recordCurrent("USER_PASSWORD_RESET", "USER", id, "Password reset by administrator for " + user.getEmail());
         return toDTO(saved);
     }
@@ -474,6 +491,7 @@ public class UserService {
         auditLogService.recordCurrent("USER_DELETED", "USER", id,
                 "User account deleted: " + user.getEmail() + " (" + user.getRole() + ")");
         userRepository.deleteById(id);
+        evictAuthCache(user);
     }
 
     public UserDTO updateOnboardingStatus(String email, boolean completed) {

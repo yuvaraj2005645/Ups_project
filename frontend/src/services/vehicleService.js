@@ -1,15 +1,26 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { buildCacheKey, cachedGet } from "./apiCache";
 
 export const vehicleService = {
-  getAll: async (params) => {
-    const res = await api.get("/vehicles", { params });
-    return res.data.data;
-  },
-  getById: async (id) => {
-    const res = await api.get(`/vehicles/${id}`);
-    return res.data.data;
-  },
+  getAll: async (params) =>
+    cachedGet(
+      buildCacheKey("vehicles:all", params),
+      async () => {
+        const res = await api.get("/vehicles", { params });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["vehicles"] }
+    ),
+  getById: async (id) =>
+    cachedGet(
+      `vehicles:id:${id}`,
+      async () => {
+        const res = await api.get(`/vehicles/${id}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["vehicles"] }
+    ),
   create: async (data) => {
     const res = await api.post("/vehicles", data);
     emitOpsSync("VEHICLE_CREATED", res.data.data?.id);

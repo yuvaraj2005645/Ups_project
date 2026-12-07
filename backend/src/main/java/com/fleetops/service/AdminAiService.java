@@ -36,11 +36,24 @@ public class AdminAiService {
     @Autowired(required = false)
     private OperationsAssistantService operationsAssistantService;
 
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
+
     // ========================================================
     // A. Fleet Demand Forecasting
     // ========================================================
     public DemandForecastResponse getDemandForecast() {
-        List<Shipment> allShipments = shipmentRepository.findAll();
+        final List<Shipment> allShipments;
+        final List<Warehouse> warehouses;
+        if (performanceQuerySupport != null) {
+            var shipmentsFuture = performanceQuerySupport.supplyAsync(shipmentRepository::findAll);
+            var warehousesFuture = performanceQuerySupport.supplyAsync(warehouseRepository::findAll);
+            allShipments = shipmentsFuture.join();
+            warehouses = warehousesFuture.join();
+        } else {
+            allShipments = shipmentRepository.findAll();
+            warehouses = warehouseRepository.findAll();
+        }
         int sampleCount = allShipments.size();
         boolean isDemo = sampleCount < 50;
 
@@ -55,7 +68,6 @@ public class AdminAiService {
         double avgDaily = sampleCount > 0 ? (double) sampleCount / Math.max(1, Math.min(30, sampleCount)) : 5.0;
         if (avgDaily < 1.0) avgDaily = 4.0;
 
-        List<Warehouse> warehouses = warehouseRepository.findAll();
         String primaryWarehouse = !warehouses.isEmpty() ? warehouses.get(0).getName() : "Central Logistics Hub";
 
         for (int i = 1; i <= 7; i++) {
@@ -191,10 +203,27 @@ public class AdminAiService {
     public AnomalyDetectionResponse detectAnomalies() {
         List<AnomalyDetectionResponse.AnomalyItem> anomalies = new ArrayList<>();
 
-        // Check 1: Repeated delivery failures
-        List<Shipment> failed = shipmentRepository.findAll().stream()
-                .filter(s -> s.getStatus() == ShipmentStatus.FAILED_DELIVERY)
-                .collect(Collectors.toList());
+        final List<Shipment> failed;
+        final List<Route> routes;
+        final List<Vehicle> maintenanceVehicles;
+        if (performanceQuerySupport != null) {
+            var failedFuture = performanceQuerySupport.supplyAsync(
+                    () -> performanceQuerySupport.findShipmentsByStatus(ShipmentStatus.FAILED_DELIVERY));
+            var routesFuture = performanceQuerySupport.supplyAsync(performanceQuerySupport::findRouteDistanceSummaries);
+            var vehiclesFuture = performanceQuerySupport.supplyAsync(
+                    () -> vehicleRepository.findByStatus(VehicleStatus.UNDER_MAINTENANCE));
+            failed = failedFuture.join();
+            routes = routesFuture.join();
+            maintenanceVehicles = vehiclesFuture.join();
+        } else {
+            failed = shipmentRepository.findAll().stream()
+                    .filter(s -> s.getStatus() == ShipmentStatus.FAILED_DELIVERY)
+                    .collect(Collectors.toList());
+            routes = routeRepository.findAll();
+            maintenanceVehicles = vehicleRepository.findAll().stream()
+                    .filter(v -> v.getStatus() == VehicleStatus.UNDER_MAINTENANCE)
+                    .collect(Collectors.toList());
+        }
 
         for (Shipment s : failed) {
             anomalies.add(AnomalyDetectionResponse.AnomalyItem.builder()
@@ -211,8 +240,6 @@ public class AdminAiService {
                     .build());
         }
 
-        // Check 2: Excessive route distance deviation
-        List<Route> routes = routeRepository.findAll();
         for (Route r : routes) {
             if (r.getOriginalDistanceKm() > 0 && r.getTotalDistanceKm() > 0) {
                 double ratio = r.getTotalDistanceKm() / r.getOriginalDistanceKm();
@@ -233,23 +260,19 @@ public class AdminAiService {
             }
         }
 
-        // Check 3: Extended vehicle downtime / maintenance
-        List<Vehicle> vehicles = vehicleRepository.findAll();
-        for (Vehicle v : vehicles) {
-            if (v.getStatus() == VehicleStatus.UNDER_MAINTENANCE) {
-                anomalies.add(AnomalyDetectionResponse.AnomalyItem.builder()
-                        .id("ANOM-MAINT-" + v.getId())
-                        .anomalyType("FREQUENT_VEHICLE_DOWNTIME")
-                        .severity("WARNING")
-                        .title("Vehicle Asset Inactive: " + v.getRegistrationNumber())
-                        .description(v.getManufacturer() + " " + v.getModel() + " is flagged UNDER_MAINTENANCE and unavailable for dispatch.")
-                        .affectedEntityId(v.getId())
-                        .entityType("VEHICLE")
-                        .evidence("Status: UNDER_MAINTENANCE. Last maintenance: " + (v.getLastMaintenance() != null ? v.getLastMaintenance() : "N/A"))
-                        .targetUrl("/fleet/" + v.getId())
-                        .detectedAt(LocalDateTime.now())
-                        .build());
-            }
+        for (Vehicle v : maintenanceVehicles) {
+            anomalies.add(AnomalyDetectionResponse.AnomalyItem.builder()
+                    .id("ANOM-MAINT-" + v.getId())
+                    .anomalyType("FREQUENT_VEHICLE_DOWNTIME")
+                    .severity("WARNING")
+                    .title("Vehicle Asset Inactive: " + v.getRegistrationNumber())
+                    .description(v.getManufacturer() + " " + v.getModel() + " is flagged UNDER_MAINTENANCE and unavailable for dispatch.")
+                    .affectedEntityId(v.getId())
+                    .entityType("VEHICLE")
+                    .evidence("Status: UNDER_MAINTENANCE. Last maintenance: " + (v.getLastMaintenance() != null ? v.getLastMaintenance() : "N/A"))
+                    .targetUrl("/fleet/" + v.getId())
+                    .detectedAt(LocalDateTime.now())
+                    .build());
         }
 
         return AnomalyDetectionResponse.builder()

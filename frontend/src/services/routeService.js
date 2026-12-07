@@ -1,15 +1,26 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { buildCacheKey, cachedGet } from "./apiCache";
 
 export const routeService = {
-  getAll: async (params) => {
-    const res = await api.get("/routes", { params });
-    return res.data.data;
-  },
-  getById: async (id) => {
-    const res = await api.get(`/routes/${id}`);
-    return res.data.data;
-  },
+  getAll: async (params) =>
+    cachedGet(
+      buildCacheKey("routes:all", params),
+      async () => {
+        const res = await api.get("/routes", { params });
+        return res.data.data;
+      },
+      { ttlMs: 15000, namespaces: ["routes"] }
+    ),
+  getById: async (id) =>
+    cachedGet(
+      `routes:id:${id}`,
+      async () => {
+        const res = await api.get(`/routes/${id}`);
+        return res.data.data;
+      },
+      { ttlMs: 10000, namespaces: ["routes"] }
+    ),
   create: async (data) => {
     const res = await api.post("/routes", data);
     emitOpsSync("ROUTE_CREATED", res.data.data?.id);

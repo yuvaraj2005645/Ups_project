@@ -1,12 +1,18 @@
 import api from "./api";
 import { emitOpsSync } from "../utils/opsSync";
+import { cachedGet } from "./apiCache";
 
 export const aiService = {
   // Driver AI APIs
-  getDayPlan: async (driverId) => {
-    const res = await api.get("/ai/driver/day-plan", { params: driverId ? { driverId } : {} });
-    return res.data?.data;
-  },
+  getDayPlan: async (driverId) =>
+    cachedGet(
+      `ai:driver:day-plan:${driverId || "me"}`,
+      async () => {
+        const res = await api.get("/ai/driver/day-plan", { params: driverId ? { driverId } : {} });
+        return res.data?.data;
+      },
+      { ttlMs: 20000, namespaces: ["ai", "driver-portal", "routes", "shipments"] }
+    ),
 
   reportException: async (payload) => {
     const res = await api.post("/ai/driver/exceptions", payload);
@@ -19,10 +25,15 @@ export const aiService = {
     return res.data?.data;
   },
 
-  getDriverSafetyAlerts: async (driverId) => {
-    const res = await api.get("/ai/driver/safety-alerts", { params: driverId ? { driverId } : {} });
-    return res.data?.data;
-  },
+  getDriverSafetyAlerts: async (driverId) =>
+    cachedGet(
+      `ai:driver:safety-alerts:${driverId || "me"}`,
+      async () => {
+        const res = await api.get("/ai/driver/safety-alerts", { params: driverId ? { driverId } : {} });
+        return res.data?.data;
+      },
+      { ttlMs: 20000, namespaces: ["ai", "driver-portal", "drivers"] }
+    ),
 
   // Dispatcher AI APIs
   getRecoveryRecommendations: async (payload = {}) => {
@@ -45,21 +56,36 @@ export const aiService = {
     return res.data?.data;
   },
 
-  getPrioritization: async () => {
-    const res = await api.get("/ai/dispatcher/prioritization");
-    return res.data?.data;
-  },
+  getPrioritization: async () =>
+    cachedGet(
+      "ai:dispatcher:prioritization",
+      async () => {
+        const res = await api.get("/ai/dispatcher/prioritization");
+        return res.data?.data;
+      },
+      { ttlMs: 20000, namespaces: ["ai", "shipments"] }
+    ),
 
-  getWorkloadSummary: async () => {
-    const res = await api.get("/ai/dispatcher/workload-summary");
-    return res.data?.data;
-  },
+  getWorkloadSummary: async () =>
+    cachedGet(
+      "ai:dispatcher:workload-summary",
+      async () => {
+        const res = await api.get("/ai/dispatcher/workload-summary");
+        return res.data?.data;
+      },
+      { ttlMs: 20000, namespaces: ["ai", "shipments", "vehicles", "deliveries"] }
+    ),
 
   // Admin AI APIs
-  getReportSummary: async (payload = {}) => {
-    const res = await api.post("/ai/admin/report-summary", payload);
-    return res.data?.data;
-  },
+  getReportSummary: async (payload = {}) =>
+    cachedGet(
+      `ai:admin:report-summary:${payload?.dateRange || "today"}`,
+      async () => {
+        const res = await api.post("/ai/admin/report-summary", payload);
+        return res.data?.data;
+      },
+      { ttlMs: 25000, namespaces: ["ai", "dashboard", "shipments", "deliveries"] }
+    ),
 
   askOperationsQuery: async (payload) => {
     const res = await api.post("/ai/assistant/query", payload);

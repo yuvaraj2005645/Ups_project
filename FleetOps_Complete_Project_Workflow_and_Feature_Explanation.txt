@@ -5,13 +5,14 @@
 
 Project Name     : Delivery Route and Vehicle Capacity Management Platform
                    (FleetOps)
-Tech Stack       : React 18 (JavaScript JSX) + Tailwind CSS + Vite + Leaflet +
-                   Recharts | Java 21 + Spring Boot 3.5.16 + Spring Security
-                   (JWT) + Spring Data JPA | Neon PostgreSQL + Flyway
+Tech Stack       : React 18 (JavaScript JSX) + Tailwind CSS + Vite + Leaflet
+                   (with OSRM Road Routing) + Recharts | Java 21 bytecode on
+                   JDK 25 + Spring Boot 3.5.16 + Spring Security 6 (JWT) +
+                   Spring Data JPA | Neon PostgreSQL + Flyway (V1-V19)
 AI Integration   : Google Gemini API (gemini-2.5-flash) with safe heuristic
                    fallbacks when no API key is configured
-Email Service    : Gmail SMTP (Jakarta Mail) with asynchronous welcome & OTP
-                   HTML templates
+Email Service    : Gmail SMTP (Jakarta Mail) with asynchronous welcome, approval,
+                   invitation, security alert, and OTP HTML templates
 Audience         : Project Developers, College Guides, External Reviewers,
                    Viva Examiners, and First-Time Readers
 
@@ -33,10 +34,10 @@ TABLE OF CONTENTS
     2.1 High-Level Architecture Diagram
     2.2 Frontend Layer (React JSX, Vite, Tailwind, Leaflet, Recharts)
     2.3 Backend Layer (Java 21, Spring Boot, REST APIs, Layered Services)
-    2.4 Database Layer (Neon PostgreSQL, Spring Data JPA, Flyway V1-V5)
-    2.5 Database Schema and Core Relationships (All 15 Tables)
-    2.6 Authentication, Password Reset (OTP), and Email System
-    2.7 Authorization and Role-Based Access Control (RBAC)
+    2.4 Database Layer (Neon PostgreSQL, Spring Data JPA, Flyway V1-V19)
+    2.5 Database Schema and Core Relationships (All 24 Tables)
+    2.6 Authentication, Approval, Invitations, 2FA, Sessions & Email System
+    2.7 Authorization and Role Hierarchy / RBAC (SUPER_ADMIN, ADMIN, DISPATCHER, DRIVER)
     2.8 AI Services Architecture (Admin AI, Dispatcher AI, Driver AI)
     2.9 Complete Request-Response Data Flow
     2.10 Practical Walkthrough: Route Creation by Dispatcher -> Driver Retrieval
@@ -128,10 +129,12 @@ The main objectives of FleetOps are:
      so that assigning a route or updating a delivery status immediately
      updates all related modules.
   5. Provide role-specific AI assistance (demand forecasting, anomaly detection,
-     conflict checks, recovery recommendations, day planning, voice status
-     parsing, and smart proof-of-delivery verification).
-  6. Ensure secure JWT authentication, OTP-based password recovery via email,
-     strict role-based authorization, and complete audit logging.
+     conflict checks, recovery recommendations, day planning, exception
+     guidance, and smart proof-of-delivery verification).
+  6. Ensure secure JWT authentication with session/token-version revocation,
+     optional 2FA email OTP, Super Admin invitations, Admin user approval,
+     driver credential verification, OTP password recovery, and complete audit
+     logging.
 
 
 1.5 HOW DOES THE PLATFORM WORK? (BEGINNER-FRIENDLY OVERVIEW)
@@ -157,12 +160,14 @@ Think of FleetOps like an air traffic control system for delivery trucks:
     Delivery manifest tasks, and sends a notification to that exact Driver.
 
   Step D (Execution by Driver):
-    The Driver logs into the Driver Portal and immediately sees only their
-    assigned route(s), vehicle information, delivery stops, and shipments.
-    Using the portal, the driver starts the route, marks stops as Arrived /
-    Completed, updates shipment status (manually or using Voice AI), and
-    captures digital Proof of Delivery (recipient name, signature canvas, and
-    delivery photo).
+    The Driver logs into the Driver Portal (completes license/credential
+    submission if newly onboarded until verified by Admin), and sees only
+    their assigned route(s), vehicle information, delivery stops, and shipments.
+    Using the portal, the driver submits pre-trip inspections, starts the route,
+    marks stops as Arrived / Completed, updates shipment status manually, reports
+    exceptions or vehicle breakdowns when needed, logs trips, and captures
+    digital Proof of Delivery (recipient name, signature canvas, optional photo,
+    and customer feedback).
 
   Step E (Live Monitoring & Analytics):
     As soon as the Driver updates a stop or completes a delivery, the Shipment,
@@ -238,8 +243,8 @@ FleetOps follows a clean, three-tier client-server web architecture:
   +------------------------------------------------------------------------+
   |                        FRONTEND (Browser Client)                       |
   |  React 18 (JSX) + Vite + Tailwind CSS + React Router v6                |
-  |  Recharts (Analytics) + Leaflet / OpenStreetMap (Interactive Maps)     |
-  |  Axios HTTP Client (baseURL: http://localhost:8080/api + JWT Header)   |
+  |  Recharts (Analytics) + Leaflet / OSRM Road Routing (CorridorRouteMap) |
+  |  Axios Client (http://localhost:8080/api + JWT) + SSE (opsSync.js)     |
   +------------------------------------------------------------------------+
                                       |
                          HTTPS / REST JSON (Bearer JWT)
@@ -250,24 +255,25 @@ FleetOps follows a clean, three-tier client-server web architecture:
   |                                                                        |
   |  [Security Filter Chain] -> CorsFilter -> JwtAuthFilter -> RBAC Guards |
   |                                                                        |
-  |  [REST Controllers (/api/*)]                                           |
-  |   Auth, Users, Drivers, DriverPortal, Vehicles, Warehouses, Customers, |
-  |   Shipments, Routes, Deliveries, Notifications, Dashboard, Reports,    |
-  |   AuditLogs, AdminAI, DispatcherAI, DriverAI                           |
+  |  [REST Controllers (/api/*)] (22 Controllers)                          |
+  |   Auth, Users, AdminInvitations, PublicAdminInvitations, Drivers,      |
+  |   DriverPortal, Vehicles, Warehouses, Customers, Shipments, Routes,    |
+  |   Deliveries, Notifications, Dashboard, Reports, Settings, AuditLogs,  |
+  |   AdminSeed, OperationsAssistant, AdminAI, DispatcherAI, DriverAI      |
   |                                                                        |
   |  [Business Service Layer (@Service, @Transactional)]                   |
   |   Validation rules, capacity math, TSP route optimizer, two-way sync,  |
-  |   OTP generation, HTML email dispatch, Gemini AI integration           |
+  |   session/2FA/OTP security, HTML email dispatch, Gemini AI + SSE hub   |
   |                                                                        |
-  |  [Data Access Layer (Spring Data JPA Repositories)]                    |
+  |  [Data Access Layer (21 Spring Data JPA Repositories)]                 |
   +------------------------------------------------------------------------+
             |                                 |                       |
             | JDBC / HikariCP                 | SMTP (587 TLS)        | HTTPS
             v                                 v                       v
   +-------------------------+       +-------------------+   +------------------+
   |  NEON POSTGRESQL DB     |       |  GMAIL SMTP       |   |  GOOGLE GEMINI   |
-  |  (Cloud PostgreSQL)     |       |  (OTP & Welcome   |   |  API (Optional   |
-  |  Managed by Flyway V1-V5|       |   HTML Emails)    |   |  AI Assistant)   |
+  |  (Cloud PostgreSQL)     |       |  (OTP, Approval,  |   |  API (Optional   |
+  |  Managed by Flyway V1-19|       |  Invite & Alerts) |   |  AI Assistant)   |
   +-------------------------+       +-------------------+   +------------------+
 
 
@@ -279,56 +285,68 @@ Located under `frontend/`:
   - Styling & Icons: Tailwind CSS (`^3.4.3`), Lucide React (`^0.383.0`).
   - Forms & Validation: `react-hook-form` + `zod` schemas (`@hookform/resolvers`).
   - Data Visualization & Maps:
-      * `recharts` (`^2.12.7`) for Line, Bar, and Pie charts on `AdminDashboard`.
-      * `leaflet` + `react-leaflet` for interactive OpenStreetMap maps, markers,
-        and route polylines across Route Creation, Route Detail, Shipment
-        Tracking, Driver Dashboard, My Route, and Route Navigation pages.
+      * `recharts` (`^2.12.7`) for Line, Bar, and Pie charts on `AdminDashboard`
+        plus drill-down `ExpandedChartView`.
+      * `leaflet` + `react-leaflet` + OSRM (`routeRouting.js`, `CorridorRouteMap`)
+        for interactive OpenStreetMap road-network routing, markers, and route
+        polylines across the 5-step Shipment Assignment Wizard, Route Creation,
+        Route Detail, Shipment Tracking, Driver Dashboard, My Route, and Route
+        Navigation pages.
   - Routing & Role Layouts (`frontend/src/App.jsx`):
-      * `AuthLayout` (`/login`, `/forgot-password`, `/reset-password`)
-      * `AdminLayout` wraps routes for `["ADMIN", "DISPATCHER"]` via
-        `PrivateRoute`, hiding Admin-only pages (`User Management`, `Activity &
+      * `AuthLayout` (`/login`, `/register`, `/forgot-password`,
+        `/reset-password`, `/accept-invitation`)
+      * `AdminLayout` wraps routes for `["SUPER_ADMIN", "ADMIN", "DISPATCHER"]`
+        via `PrivateRoute`, including `/assign-shipments` (5-step Assignment
+        Wizard), hiding Admin-only pages (`User Management`, `Activity &
         Audit`, `Settings`) when the user is a `DISPATCHER`.
       * `DriverLayout` wraps `/driver/*` routes for `["DRIVER", "ADMIN"]`,
         including `/driver/dashboard`, `/driver/shipments`, `/driver/route`,
         `/driver/navigate`, `/driver/update-status`, `/driver/pod`,
         `/driver/pod/:id`, `/driver/history`, `/driver/deliveries`,
-        `/driver/notifications`, and `/driver/profile`.
-  - State & API Communication:
-      * `AuthContext.jsx` stores the authenticated user object and JWT token in
-        `localStorage` (`fleetops_token`, `fleetops_user`) and verifies session
-        validity on startup via `GET /api/auth/me`.
-      * `services/api.js` creates a shared Axios instance (`baseURL` defaults to
-        `http://localhost:8080/api`). Its request interceptor attaches
-        `Authorization: Bearer <token>` on every API call, and its response
-        interceptor automatically logs out and redirects to `/login` on HTTP `401`.
-      * `hooks/useNotifications.js` polls `/api/notifications` every 30 seconds
-        while authenticated and updates sidebar/header unread badges.
+        `/driver/notifications`, and `/driver/profile` (with credential setup via
+        `/driver/complete-profile`).
+  - State, Notifications & Real-Time Sync:
+      * `AuthContext.jsx` stores JWT & user state (`localStorage`/`sessionStorage`)
+        and verifies session validity via `GET /api/auth/me`.
+      * `services/api.js` injects `Authorization: Bearer <token>` and signs out
+        cleanly on HTTP `401`.
+      * `Toast.jsx` (`ToastProvider`) deduplicates identical active error/status
+        toasts and caps visible stack size to prevent duplicate stacking on
+        network retries.
+      * `utils/opsSync.js` connects to `/api/dashboard/stream` or
+        `/api/driver/stream` (SSE) + `BroadcastChannel` + window focus listeners
+        for cross-tab/cross-role real-time updates, alongside `useNotifications`.
 
 
 2.3 BACKEND LAYER (JAVA SPRING BOOT & REST APIs)
 ------------------------------------------------
 Located under `backend/`:
-  - Framework: Spring Boot `3.5.16` on Java `21`, built with Maven (`pom.xml`).
+  - Framework: Spring Boot `3.5.16` compiling Java `21` bytecode on JDK `25`,
+    built with Maven (`pom.xml`).
   - Core Modules:
-      * `controller/`: 17 `@RestController` classes exposing standardized JSON
+      * `controller/`: 22 `@RestController` classes exposing standardized JSON
         responses wrapped in `ApiResponse<T>` (`success`, `message`, `data`,
         `timestamp`).
       * `service/`: Transactional business logic classes (`RouteService`,
-        `ShipmentService`, `DeliveryService`, `DriverService`, `VehicleService`,
-        `NotificationService`, `DashboardService`, `UserService`, `AuthService`,
-        `AuditLogService`, `EmailService`, `AdminAiService`,
-        `DispatcherAiService`, `DriverAiService`, etc.).
-      * `repository/`: 12 Spring Data JPA interfaces (`JpaRepository`).
+        `ShipmentService`, `DeliveryService`, `DriverService`,
+        `DriverOperationsService`, `VehicleService`, `NotificationService`,
+        `DashboardService`, `DashboardEventService`, `UserService`,
+        `AuthService`, `AccountSecurityService`, `AdminInvitationService`,
+        `SystemSettingsService`, `AuditLogService`, `EmailService`,
+        `OperationsAssistantService`, `AdminAiService`, `DispatcherAiService`,
+        `DriverAiService`, etc.).
+      * `repository/`: 21 Spring Data JPA interfaces (`JpaRepository`).
       * `model/`: JPA `@Entity` classes and domain enums.
       * `dto/`: Typed request/response DTOs validated with Jakarta Validation
         (`@Valid`, `@NotBlank`, `@Positive`, `@Email`, etc.).
       * `exception/GlobalExceptionHandler`: Maps `ResourceNotFoundException` ->
-        404, `BusinessRuleException` -> 422, `BadRequestException` -> 400,
-        `AccessDeniedException` -> 403, `BadCredentialsException` -> 401, and
-        bean validation errors -> 400 with field-level details.
-      * `initializer/BootstrapAdminInitializer`: Ensures default Admin,
-        Dispatcher, and Driver accounts exist on startup and ensures the
-        default driver user has a linked record in the `drivers` table.
+        404, `BusinessRuleException` -> 422, `ValidationException` /
+        `IllegalArgumentException` / invalid enums / malformed JSON -> 400,
+        `AccessDeniedException` -> 403, `AuthenticationException` -> 401,
+        `OptimisticLockingFailureException` / `DataIntegrityViolationException`
+        -> 409, and `AiProviderException` -> 503.
+      * `initializer/`: `BootstrapAdminInitializer` (optional initial Super
+        Admin bootstrap via env vars) & `DemoDataSeedRunner` (opt-in demo seed).
 
 
 2.4 DATABASE LAYER (NEON POSTGRESQL & FLYWAY)
@@ -339,25 +357,31 @@ Configured in `backend/src/main/resources/application.properties`:
     (`maximum-pool-size=10`, `minimum-idle=2`).
   - Hibernate / JPA: `PostgreSQLDialect`, `CamelCaseToUnderscoresNamingStrategy`,
     `spring.jpa.open-in-view=false`.
-  - Schema Versioning (Flyway migrations under `db/migration/`):
-      * `V1__create_schema.sql`: Core relational schema (users, warehouses,
-        customers, vehicles, drivers, routes, shipments, junction/child tables,
-        deliveries, notifications).
-      * `V2__create_indexes.sql`: Performance indexes across statuses, emails,
-        driver/vehicle/route/shipment foreign keys, and timestamps.
-      * `V3__create_password_reset_verifications.sql`: OTP verification storage.
-      * `V4__create_audit_logs.sql`: System audit trail table (`audit_logs`).
-      * `V5__enhance_routes_and_relationships.sql`: Added origin/destination
-        addresses & coordinates (`origin_address`, `origin_lat`, `origin_lng`,
-        `destination_address`, `destination_lat`, `destination_lng`,
-        `updated_at`) to `routes`, backfilled `drivers.user_id` from `users`,
-        and added route/driver indexes.
+  - Schema Versioning (Flyway migrations V1 through V19 under `db/migration/`):
+      * `V1__create_schema.sql` – `V5__enhance_routes_and_relationships.sql`:
+        Core operational schema, performance indexes, OTP verification table,
+        audit logs, and route origin/destination coordinates.
+      * `V6__driver_onboarding_and_operations.sql`: Driver verification fields,
+        `vehicle_inspections`, `breakdown_reports`, and `trip_logs`.
+      * `V7__user_registration_approval_workflow.sql`: Pending/Approved/Rejected
+        user registration approval columns.
+      * `V8__security_concurrency_and_notifications.sql` – `V9`: Optimistic
+        locking (`version`), `notification_read_receipts`, `app_settings`, and
+        performance indexes.
+      * `V10__admin_profile_security_sessions.sql` – `V12`: Login history,
+        `user_sessions`, notification preferences, 2FA columns, Driver Portal
+        enhancements (`V11`), and `SUPER_ADMIN` hierarchy + `admin_invitations`.
+      * `V13` – `V19`: Text/document column sizing, driver optimistic locking,
+        user onboarding state, FK/driver backfill parity, `routes` return
+        warehouse & timing metadata (`V17`), demo shipment coordinate fixes
+        (`V18`), and audit/driver status schema parity (`V19`).
 
 
-2.5 DATABASE SCHEMA AND CORE RELATIONSHIPS (ALL 15 TABLES)
+2.5 DATABASE SCHEMA AND CORE RELATIONSHIPS (ALL 24 TABLES)
 ----------------------------------------------------------
-1. `users` (`id`, `name`, `email`, `password` [BCrypt], `role` [ADMIN/
-   DISPATCHER/DRIVER], `active`, `created_at`)
+1. `users` (`id`, `name`, `email`, `password` [BCrypt], `role` [SUPER_ADMIN/
+   ADMIN/DISPATCHER/DRIVER], `approval_status`, `active`, `two_factor_enabled`,
+   `token_version`, `created_at`)
      -> 1:1 linked to `drivers.user_id` for users with role `DRIVER`.
 2. `drivers` (`id`, `name`, `email`, `phone`, `address`, `city`,
    `license_number`, `license_expiry`, `experience_years`, `status`,
@@ -414,76 +438,106 @@ Configured in `backend/src/main/resources/application.properties`:
 15. `audit_logs` (`id`, `user_id`, `user_name`, `user_role`, `action`,
     `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`)
       -> Records system-wide create, update, delete, assign, and status actions.
+16. `vehicle_inspections` (`id`, `driver_id`, `vehicle_id`, `route_id`,
+    checklist items, `overall_status`, `notes`, `inspected_at`)
+      -> Pre-trip vehicle safety inspection logs gating route activation.
+17. `breakdown_reports` (`id`, `driver_id`, `vehicle_id`, `route_id`,
+    `issue_type`, `severity`, `status`, `location_notes`, `reported_at`)
+      -> Field breakdown reports escalated to Dispatch & Admin.
+18. `trip_logs` (`id`, `driver_id`, `vehicle_id`, `route_id`, odometer,
+    fuel/expense notes, `logged_at`)
+      -> Driver trip log entries tied to assigned routes/vehicles.
+19. `notification_read_receipts` (`id`, `notification_id`, `user_id`, `read_at`)
+      -> Tracks per-user read status for broadcast operational notifications.
+20. `app_settings` (`setting_key`, `setting_value`, `updated_by`, `updated_at`)
+      -> Persistent organization, map, alert threshold, and unit settings.
+21. `user_login_history` (`id`, `user_id`, `login_at`, `ip_address`,
+    `device_label`, `location`, `status`, `failure_reason`)
+      -> Per-user security sign-in audit history.
+22. `user_sessions` (`id`, `user_id`, `token_version_snapshot`, `ip_address`,
+    `device_label`, `revoked`, `last_activity_at`, `expires_at`)
+      -> Active JWT session registry enabling "Sign out other sessions".
+23. `user_notification_preferences` (`user_id`, `email_security_alerts`,
+    `account_activity_notifications`, `system_notifications`,
+    `operational_notifications`, `updated_at`)
+      -> Per-user notification channel preferences.
+24. `admin_invitations` (`id`, `full_name`, `email`, `role`, `token_hash`,
+    `status`, `invited_by_user_id`, `expires_at`, `accepted_at`)
+      -> Token-hashed administrator invitations issued by `SUPER_ADMIN`.
 
 
-2.6 AUTHENTICATION, PASSWORD RESET (OTP), AND EMAIL SYSTEM
-----------------------------------------------------------
-  - Registration & Login (`AuthController` + `AuthService` + `JwtUtil`):
+2.6 AUTHENTICATION, APPROVAL, INVITATIONS, 2FA, SESSIONS & EMAIL SYSTEM
+-----------------------------------------------------------------------
+  - Registration, Approval & Login (`AuthController` + `AuthService` + `UserService`):
       * Passwords are hashed using `BCryptPasswordEncoder`.
-      * `POST /api/auth/login` authenticates email/password, checks `user.isActive()`,
-        and returns a signed HMAC-SHA JWT token + `UserDTO`.
-      * `POST /api/auth/register` creates a new `DISPATCHER` or `DRIVER` account
-        (public registration automatically restricts role escalation; if `DRIVER`,
-        a linked row in `drivers` is created immediately) and triggers an
-        asynchronous branded welcome email via `RegistrationEmailHelper` ->
-        `EmailService`.
+      * `POST /api/auth/login` validates credentials, approval status (`APPROVED`),
+        active state, optional 2FA email OTP, creates a `user_sessions` row,
+        and returns a signed HMAC-SHA JWT (with `tokenVersion` + `sessionId`)
+        + `UserDTO`.
+      * `POST /api/auth/register` permits public sign-up ONLY for `DISPATCHER`
+        or `DRIVER` in `PENDING` approval status (rejecting `ADMIN` escalation).
+        Admins approve or reject registrations via `POST /api/users/{id}/approve`
+        or `/reject`, dispatching branded approval/rejection emails.
+      * Super Admin Invitations (`AdminInvitationService`): `SUPER_ADMIN`
+        invites new `ADMIN` or `SUPER_ADMIN` accounts via hashed expiring email
+        tokens (`/api/auth/invitations/verify|accept|reject`).
+  - Account Security (`AccountSecurityService`):
+      * Active session tracking (`/api/auth/sessions`), login history
+        (`/api/auth/login-history`), logout (`/api/auth/logout`), revoke other
+        sessions (`/api/auth/logout-other-sessions`), notification preferences,
+        and 2FA email OTP setup/verify/disable (`/api/auth/2fa/*`).
   - Forgot Password OTP Flow:
-      * `POST /api/auth/forgot-password` generates a 6-digit OTP, stores its
-        BCrypt hash in `password_reset_verifications` with expiry (default 5 min),
-        and sends an HTML security verification email via Gmail SMTP.
-      * `POST /api/auth/verify-otp` validates the OTP (with brute-force attempt
-        tracking) and issues a one-time reset token.
-      * `POST /api/auth/reset-password` validates the reset token, updates the
-        user's password, and marks the verification record used.
+      * `POST /api/auth/forgot-password` -> `verify-otp` -> `reset-password`
+        with BCrypt OTP hashing, attempt limits, and expiry (default 5 min).
   - Email System (`EmailService` & `EmailTemplateService`):
       * Uses `jakarta.mail` over Gmail SMTP (`smtp.gmail.com:587` with STARTTLS)
-        configured through environment variables (`SPRING_MAIL_USERNAME`,
-        `SPRING_MAIL_PASSWORD`).
-      * Generates inline-styled HTML templates matching the FleetOps brand
-        palette without dead login URLs when `FLEETOPS_LOGIN_URL` is blank.
+        configured through environment variables (`MAIL_*` / `SPRING_MAIL_*`).
 
 
-2.7 AUTHORIZATION AND ROLE-BASED ACCESS CONTROL (RBAC)
-------------------------------------------------------
+2.7 AUTHORIZATION AND ROLE HIERARCHY / RBAC
+-------------------------------------------
   - Security Filter Chain (`SecurityConfig.java`):
       * Stateless session policy (`SessionCreationPolicy.STATELESS`).
-      * Only `/api/auth/**` and `/error` are public; every other `/api/**` route
-        requires a valid JWT parsed by `JwtAuthFilter`.
+      * Role hierarchy: `ROLE_SUPER_ADMIN > ROLE_ADMIN`.
+      * Public endpoints are strictly scoped to login, registration, OTP reset,
+        public invitation verification/acceptance/rejection, `/actuator/health`,
+        and `/error`; every other `/api/**` endpoint requires a valid JWT + active
+        non-revoked session/tokenVersion verified by `JwtAuthFilter`.
       * `@EnableMethodSecurity` enforces `@PreAuthorize` rules on controllers:
-          - `hasRole('ADMIN')`: User CRUD/role/activate/deactivate/reset, Audit
-            Logs, Warehouse write/delete, Route/Vehicle/Driver/Shipment/Customer/
-            Delivery `DELETE`, and Admin AI endpoints.
-          - `hasAnyRole('ADMIN', 'DISPATCHER')`: Creating/updating Customers,
-            Shipments, Vehicles, Drivers, Routes, Optimization, Assignment,
-            Reassignment, and Dispatcher AI endpoints.
-          - Strict Driver Identity Isolation: Drivers do NOT select or pass
-            arbitrary `driverId` values cleanly to impersonate others.
-            `DriverPortalController`, `RouteController`, `ShipmentController`,
+          - `hasRole('SUPER_ADMIN')`: Admin invitations CRUD/resend/revoke and
+            modifying/activating/deactivating/deleting admin-tier accounts.
+          - `hasRole('ADMIN')`: User approval/management, Audit Logs, Settings,
+            Driver verification (`PATCH /api/drivers/{id}/verify`), Warehouse
+            write/delete, Delete operations, and Admin AI endpoints.
+          - `hasAnyRole('ADMIN', 'DISPATCHER')`: Shipments, Vehicles, Drivers,
+            Routes, Compatibility, Optimization, Assignment Wizard, Deliveries,
+            Customers, Reports/CSV, and Dispatcher AI endpoints.
+          - Strict Driver Identity Isolation: Drivers resolve strictly from JWT
+            (`DriverPortalController`, `RouteController`, `ShipmentController`,
             `DeliveryController`, `DriverController`, `CustomerController`,
-            `NotificationService`, and `DriverAiService` resolve the driver's
-            record from the authenticated JWT (`userDetails.getUsername()` ->
-            `users` -> `drivers`), returning HTTP `403 AccessDeniedException`
-            if a driver attempts to view or modify another driver's resources,
-            list all drivers, or list all customers.
+            `VehicleController`, `DriverOperationsService`, `DriverAiService`),
+            returning HTTP `403` on any cross-driver access attempt.
 
 
 2.8 AI SERVICES ARCHITECTURE (GEMINI + HEURISTIC FALLBACK)
 ----------------------------------------------------------
-Three dedicated AI controllers/services integrate with Google Gemini
-(`fleetops.ai.provider=gemini`, `gemini-2.5-flash` via `GeminiClient`) when
+Dedicated AI controllers/services integrate with Google Gemini
+(`fleetops.ai.provider=gemini`, `gemini-2.5-flash` via `GeminiAiClient`) when
 `GEMINI_API_KEY` is provided in the backend environment, and gracefully fall back
 to deterministic database-backed heuristics if AI is disabled or unreachable:
   - `AdminAiController` (`/api/ai/admin/*`): Demand forecast, fleet utilization
-    insights, operational anomaly detection, executive report summary, and
-    natural-language operations Q&A.
+    insights (null-safe for partial vehicle records), operational anomaly
+    detection, executive report summary, and natural-language Q&A.
   - `DispatcherAiController` (`/api/ai/dispatcher/*`): Delivery recovery
-    recommendations + apply recovery, assignment conflict detection, shipment
-    delay risk prediction, shipment prioritization, and dispatcher workload
-    summary.
-  - `DriverAiController` (`/api/ai/driver/*`): Driver AI Day Planner, Voice
-    Delivery Update parser + human-in-the-loop confirmation (never updates status
-    before confirmation), Delivery Exception Assistant, Smart POD completeness
-    check, and Driver Safety & Fatigue Alerts.
+    recommendations + apply recovery, assignment conflict detection (checking
+    vehicle load, `DRIVER_UNVERIFIED`, and license expiration including today),
+    shipment delay risk prediction, shipment prioritization, and workload summary.
+  - `DriverAiController` (`/api/ai/driver/*`): Driver AI Day Planner, Delivery
+    Exception Assistant, Smart POD completeness checker, Driver Safety & Fatigue
+    Alerts, and driver-scoped assistant Q&A (Voice Update has been completely
+    removed from the Driver Portal).
+  - `OperationsAssistantController` (`/api/ai/assistant/query`): Role-scoped
+    unified operations assistant across Admin, Dispatcher, and Driver.
 
 
 2.9 COMPLETE REQUEST-RESPONSE DATA FLOW
@@ -719,13 +773,14 @@ Every Admin Feature in FleetOps:
     - Example: Admin receives an alert when a delivery fails or a shipment is
       delayed.
 
-12. Settings (`/settings`, `SettingsPage.jsx`) [ADMIN-ONLY UI]
-    - What it is: Configuration form for Organization Name, Support Email,
-      Timezone, Currency, Vehicle Overload Alert Trigger %, License Expiry Notice
-      Days, and Default Map Coordinates.
-    - Implementation Note (Verified Accuracy): Currently manages client-side UI
-      configuration state inside React (`SettingsPage.jsx`) with toast
-      confirmation; there is no dedicated backend `/api/settings` table.
+12. Settings (`/settings`, `SettingsPage.jsx`, `/api/settings`) [ADMIN-ONLY]
+    - What it is: Persistent system configuration for Organization Name, Support
+      Email, Timezone, Currency, Unit System (`METRIC`/`IMPERIAL`), Email
+      Notification toggle, Vehicle Capacity Alert Threshold %, License Expiry
+      Warning Days, and Default Map Coordinates/Zoom.
+    - Backend processing: `SystemSettingsController` & `SystemSettingsService`
+      persist key-value configuration in PostgreSQL (`app_settings` table) and
+      record `SETTINGS_UPDATED` entries in `audit_logs`.
 
 13. My Profile (`/profile`, `ProfilePage.jsx`)
     - What it is: Personal account name/email editor and password change form
@@ -851,7 +906,19 @@ Every Dispatcher Feature in FleetOps:
    - Purpose: Receive real-time operational alerts (new shipments, completed
      deliveries, driver exceptions) and maintain personal profile/password.
 
-9. Route Management & Optimization (`/routes`, `/routes/new`, `/routes/:id`, `/routes/optimize`)
+10. Route Management, Assignment Wizard & OSRM Mapping
+    (`/assign-shipments`, `/routes`, `/routes/new`, `/routes/:id`, `/routes/optimize`)
+    - Purpose: Provides both a beginner-friendly **5-Step Shipment Assignment
+      Wizard** (`ShipmentAssignmentWizardPage.jsx`: 1. Select Shipments ->
+      2. Select or Create Route -> 3. Select Vehicle -> 4. Select Driver ->
+      5. Review and Confirm) and direct multi-stop Route Planning/Optimization.
+    - Real Road Routing (`CorridorRouteMap.jsx` + `routeRouting.js`): Renders
+      accurate Origin Warehouse -> Ordered Delivery Stops -> Optional Return
+      Warehouse markers (never placing markers at guessed fallback coordinates)
+      and fetches actual OSRM road-network geometry and distance/duration.
+    - Existing Route Compatibility (`POST /api/routes/compatibility`):
+      Evaluates whether selected shipments fit along an existing `PLANNED` or
+      `ACTIVE` corridor without excessive route deviation or vehicle overload.
    - Purpose: Plan multi-stop corridors, run TSP Nearest-Neighbor optimization,
      and assign or reassign Drivers, Vehicles, and Shipments.
 
@@ -964,14 +1031,12 @@ Every Driver Feature in FleetOps:
      available on the delivery record), **"Start Transit"** (`OUT_FOR_DELIVERY`),
      and **"Capture POD & Finish"** linking to `/driver/pod/:id`.
 
-6. Delivery Status Updates & Voice AI (`/driver/update-status`, `UpdateStatus.jsx`)
+6. Delivery Status Updates (`/driver/update-status`, `UpdateStatus.jsx`)
    - Visualizes each shipment's step-by-step progress bar, checks allowed
-     driver transitions, and lets the driver update shipment status with remarks.
-   - Includes **Voice Delivery Update** (`VoiceDeliveryUpdateModal` ->
-     `POST /api/ai/driver/voice-update/parse` & `/confirm`): driver speaks or
-     enters a natural phrase (e.g., "Shipment SH-101 delivered to security desk"),
-     AI proposes the parsed shipment & status, and ONLY saves after the driver
-     explicitly confirms.
+     driver transitions (`ASSIGNED -> IN_TRANSIT -> OUT_FOR_DELIVERY`), and
+     lets the driver submit manual shipment status updates with remarks
+     (Voice Update feature has been completely removed for simplicity and
+     reliability).
 
 7. Proof of Delivery & Smart POD Checker (`/driver/pod` `ProofOfDelivery.jsx`, `/driver/pod/:id` `DriverProofOfDeliveryPage.jsx`)
    - Lets the driver select an `OUT_FOR_DELIVERY` delivery (or open directly via
@@ -1159,8 +1224,7 @@ STEP 14: Driver Updates Shipment and Stop Status
 - As the driver travels between stops:
     * Marks each stop `ARRIVED` when reaching the stop (`PATCH
       /api/driver/routes/{id}/stops/{seq}/status`).
-    * Updates shipment status via `UpdateStatus.jsx` (manually or via **AI Voice
-      Delivery Update**, confirming the AI-parsed intent first) through
+    * Updates shipment status manually via `UpdateStatus.jsx` through
       `IN_TRANSIT` -> `OUT_FOR_DELIVERY` (`PATCH /api/shipments/{id}/status`).
     * Delivery status (`deliveries.status`) and `shipment_history` update in
       lockstep. (If a drop fails, driver uses the AI Exception Assistant or marks

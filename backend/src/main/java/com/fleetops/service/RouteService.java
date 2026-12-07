@@ -57,9 +57,13 @@ public class RouteService {
     @Transactional(readOnly = true)
     public List<Route> getAll(String driverId, String search, RouteStatus status) {
         String query = search != null ? search.trim().toLowerCase() : "";
-        List<Route> source = (driverId != null && !driverId.isBlank())
-                ? repository.findByDriverId(driverId.trim())
-                : repository.findAll();
+        List<Route> source;
+        if (driverId != null && !driverId.isBlank()) {
+            source = repository.findByDriverId(driverId.trim());
+        } else {
+            List<Route> joined = repository.findAllWithStops();
+            source = (joined != null && !joined.isEmpty()) ? joined : repository.findAll();
+        }
 
         List<Route> filtered = source.stream()
                 .filter(r -> status == null || r.getStatus() == status)
@@ -75,16 +79,46 @@ public class RouteService {
         Set<String> driverIds = filtered.stream().map(Route::getDriverId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<String> vehicleIds = filtered.stream().map(Route::getVehicleId).filter(Objects::nonNull).collect(Collectors.toSet());
 
-        Map<String, String> driverNames = driverIds.isEmpty() ? Map.of() : driverRepository.findAllById(driverIds).stream()
-                .collect(Collectors.toMap(Driver::getId, d -> d.getName() != null ? d.getName() : d.getId(), (a, b) -> a));
-        Map<String, String> vehicleRegs = vehicleIds.isEmpty() ? Map.of() : vehicleRepository.findAllById(vehicleIds).stream()
-                .collect(Collectors.toMap(Vehicle::getId, v -> v.getRegistrationNumber() != null ? v.getRegistrationNumber() : v.getId(), (a, b) -> a));
+        Map<String, String> driverNames = resolveDriverNames(driverIds);
+        Map<String, String> vehicleRegs = resolveVehicleRegistrations(vehicleIds);
 
         filtered.forEach(r -> {
             if (r.getDriverId() != null) r.setDriverName(driverNames.get(r.getDriverId()));
             if (r.getVehicleId() != null) r.setVehicleRegistrationNumber(vehicleRegs.get(r.getVehicleId()));
         });
         return filtered;
+    }
+
+    private Map<String, String> resolveDriverNames(Set<String> driverIds) {
+        if (driverIds.isEmpty()) return Map.of();
+        List<Object[]> rows = driverRepository.findIdAndNameByIdIn(driverIds);
+        if (rows != null && !rows.isEmpty()) {
+            Map<String, String> map = new HashMap<>();
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2 && row[0] != null) {
+                    map.putIfAbsent(row[0].toString(), row[1] != null ? row[1].toString() : row[0].toString());
+                }
+            }
+            return map;
+        }
+        return driverRepository.findAllById(driverIds).stream()
+                .collect(Collectors.toMap(Driver::getId, d -> d.getName() != null ? d.getName() : d.getId(), (a, b) -> a));
+    }
+
+    private Map<String, String> resolveVehicleRegistrations(Set<String> vehicleIds) {
+        if (vehicleIds.isEmpty()) return Map.of();
+        List<Object[]> rows = vehicleRepository.findIdAndRegistrationByIdIn(vehicleIds);
+        if (rows != null && !rows.isEmpty()) {
+            Map<String, String> map = new HashMap<>();
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2 && row[0] != null) {
+                    map.putIfAbsent(row[0].toString(), row[1] != null ? row[1].toString() : row[0].toString());
+                }
+            }
+            return map;
+        }
+        return vehicleRepository.findAllById(vehicleIds).stream()
+                .collect(Collectors.toMap(Vehicle::getId, v -> v.getRegistrationNumber() != null ? v.getRegistrationNumber() : v.getId(), (a, b) -> a));
     }
 
     public Route getById(String id) {

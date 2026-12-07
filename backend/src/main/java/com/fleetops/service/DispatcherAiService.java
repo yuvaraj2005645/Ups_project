@@ -39,6 +39,9 @@ public class DispatcherAiService {
     @Autowired(required = false)
     private ShipmentHistoryRepository shipmentHistoryRepository;
 
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
+
     // ========================================================
     // A. AI Delivery Recovery Copilot
     // ========================================================
@@ -669,9 +672,21 @@ public class DispatcherAiService {
     // ========================================================
     @Transactional(readOnly = true)
     public DispatcherWorkloadSummaryResponse getWorkloadSummary() {
-        List<Shipment> shipments = shipmentRepository.findAll();
-        List<Vehicle> vehicles = vehicleRepository.findAll();
-        List<Delivery> deliveries = deliveryRepository.findAll();
+        final List<Shipment> shipments;
+        final List<Vehicle> vehicles;
+        final List<Delivery> deliveries;
+        if (performanceQuerySupport != null) {
+            var shipmentsFuture = performanceQuerySupport.supplyAsync(shipmentRepository::findAll);
+            var vehiclesFuture = performanceQuerySupport.supplyAsync(vehicleRepository::findAll);
+            var deliveriesFuture = performanceQuerySupport.supplyAsync(performanceQuerySupport::findAllDeliverySummaries);
+            shipments = shipmentsFuture.join();
+            vehicles = vehiclesFuture.join();
+            deliveries = deliveriesFuture.join();
+        } else {
+            shipments = shipmentRepository.findAll();
+            vehicles = vehicleRepository.findAll();
+            deliveries = deliveryRepository.findAll();
+        }
 
         List<DispatcherWorkloadSummaryResponse.WorkloadItem> items = new ArrayList<>();
 

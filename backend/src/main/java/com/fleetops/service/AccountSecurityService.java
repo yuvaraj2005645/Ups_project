@@ -51,6 +51,9 @@ public class AccountSecurityService {
     @Autowired(required = false)
     private TransactionTemplate transactionTemplate;
 
+    @Autowired(required = false)
+    private com.fleetops.security.AuthLookupCache authLookupCache;
+
     @Value("${fleetops.auth.otp-expiry-minutes:5}")
     private int otpExpiryMinutes = 5;
 
@@ -176,6 +179,9 @@ public class AccountSecurityService {
     public void revokeAllUserSessions(String userId) {
         if (userId == null || userId.isBlank()) return;
         sessionRepository.revokeAllSessions(userId, LocalDateTime.now());
+        if (authLookupCache != null) {
+            authLookupCache.evictUserId(userId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -237,10 +243,16 @@ public class AccountSecurityService {
                     sessionRepository.save(session);
                 }
             });
+            if (authLookupCache != null) {
+                authLookupCache.evictSession(sessionId);
+            }
         } else {
             user.revokeTokens();
             userRepository.save(user);
             sessionRepository.revokeAllSessions(user.getId(), now);
+            if (authLookupCache != null) {
+                authLookupCache.evictUser(user.getId(), user.getEmail());
+            }
         }
     }
 
@@ -257,6 +269,9 @@ public class AccountSecurityService {
             user.revokeTokens();
             userRepository.save(user);
             preserved = false;
+        }
+        if (authLookupCache != null) {
+            authLookupCache.evictUser(user.getId(), user.getEmail());
         }
 
         long remaining = sessionRepository.countByUserIdAndRevokedFalseAndExpiresAtAfter(user.getId(), now);

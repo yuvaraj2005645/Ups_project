@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -27,6 +27,8 @@ import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../hooks/useNotifications";
 import { HelpModal } from "../components/help/HelpModal";
 import { FirstTimeOnboarding } from "../components/help/FirstTimeOnboarding";
+import { LoadingSpinner } from "../components/LoadingSpinner";
+import { prefetchRoute, prefetchPortalModules } from "../utils/routePrefetch";
 
 export const AdminLayout = () => {
   const { user, logout, hasRole } = useAuth();
@@ -83,7 +85,9 @@ export const AdminLayout = () => {
     setIsUserDropdownOpen(false);
   }, [location.pathname]);
 
-  const navItems = [
+  useEffect(() => prefetchPortalModules("admin"), []);
+
+  const navItems = useMemo(() => [
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { label: "Assign Shipments", path: "/assign-shipments", icon: Compass },
     { label: "Shipments", path: "/shipments", icon: Package },
@@ -102,7 +106,7 @@ export const AdminLayout = () => {
     { label: "Notifications", path: "/notifications", icon: Bell, badge: unreadCount },
     ...(isAdmin ? [{ label: "Settings", path: "/settings", icon: Settings }] : []),
     { label: "My Profile", path: "/profile", icon: User }
-  ];
+  ], [isAdmin, unreadCount]);
 
   const handleLogout = () => {
     logout();
@@ -193,6 +197,8 @@ export const AdminLayout = () => {
                 to={item.path}
                 title={item.label}
                 aria-label={item.label}
+                onMouseEnter={() => prefetchRoute(item.path)}
+                onFocus={() => prefetchRoute(item.path)}
                 onClick={() => {
                   setIsMobileMenuOpen(false);
                   setIsTabletSidebarExpanded(false);
@@ -516,7 +522,9 @@ export const AdminLayout = () => {
             isMobileMenuOpen ? "overflow-hidden" : "overflow-y-auto"
           }`}
         >
-          <Outlet />
+          <Suspense fallback={<div className="py-12"><LoadingSpinner message="Loading page..." /></div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

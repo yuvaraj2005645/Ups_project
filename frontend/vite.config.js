@@ -11,17 +11,22 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("recharts") || id.includes("d3-")) {
+          const normId = id.replace(/\\/g, "/");
+          if (!normId.includes("node_modules/")) return;
+          if (normId.includes("recharts") || normId.includes("d3-")) {
             return "vendor-charts";
           }
-          if (id.includes("leaflet")) {
+          if (normId.includes("leaflet")) {
             return "vendor-maps";
           }
-          if (id.includes("lucide-react")) {
+          if (normId.includes("lucide-react")) {
             return "vendor-icons";
           }
-          if (id.includes("react-router") || id.includes("react-dom") || id.includes("node_modules/react/")) {
+          if (
+            normId.includes("react-router") ||
+            normId.includes("react-dom") ||
+            normId.includes("node_modules/react/")
+          ) {
             return "vendor-react";
           }
         }

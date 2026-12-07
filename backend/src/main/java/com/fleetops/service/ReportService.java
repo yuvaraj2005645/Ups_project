@@ -4,6 +4,7 @@ import com.fleetops.dto.*;
 import com.fleetops.model.*;
 import com.fleetops.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -19,6 +20,9 @@ public class ReportService {
     private final RouteRepository routeRepository;
     private final DriverRepository driverRepository;
     private final DeliveryRepository deliveryRepository;
+
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
 
     public ShipmentReportResponse getShipmentReport(LocalDate from, LocalDate to) {
         List<Shipment> list = shipmentRepository.findAll().stream()
@@ -83,7 +87,8 @@ public class ReportService {
     }
 
     public RouteReportResponse getRouteReport() {
-        List<Route> list = routeRepository.findAll();
+        List<Route> joined = performanceQuerySupport != null ? performanceQuerySupport.findAllRoutesWithStops() : null;
+        List<Route> list = (joined != null && !joined.isEmpty()) ? joined : routeRepository.findAll();
         long total = list.size();
         long active = list.stream().filter(r -> r.getStatus() == RouteStatus.ACTIVE).count();
         long completed = list.stream().filter(r -> r.getStatus() == RouteStatus.COMPLETED).count();
@@ -109,7 +114,9 @@ public class ReportService {
     }
 
     public DriverReportResponse getDriverReport() {
-        List<Driver> list = driverRepository.findAll();
+        List<Driver> list = performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDriverSummaries(false)
+                : driverRepository.findAll();
         long total = list.size();
         long available = list.stream().filter(d -> d.getStatus() == DriverStatus.AVAILABLE).count();
         long onDelivery = list.stream().filter(d -> d.getStatus() == DriverStatus.ON_DELIVERY).count();
@@ -132,7 +139,10 @@ public class ReportService {
     }
 
     public DeliveryReportResponse getDeliveryReport(LocalDate from, LocalDate to) {
-        List<Delivery> list = deliveryRepository.findAll().stream()
+        List<Delivery> source = performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDeliverySummaries()
+                : deliveryRepository.findAll();
+        List<Delivery> list = source.stream()
                 .filter(d -> {
                     if (d.getCreatedAt() == null) return from == null && to == null;
                     LocalDate date = d.getCreatedAt().toLocalDate();

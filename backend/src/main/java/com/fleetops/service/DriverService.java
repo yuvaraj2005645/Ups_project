@@ -43,6 +43,9 @@ public class DriverService {
     private CustomerRepository customerRepository;
 
     @Autowired(required = false)
+    private com.fleetops.security.AuthLookupCache authLookupCache;
+
+    @Autowired(required = false)
     private RouteRepository routeRepository;
 
     @Autowired(required = false)
@@ -51,14 +54,22 @@ public class DriverService {
     @Autowired(required = false)
     private VehicleRepository vehicleRepository;
 
+    @Autowired(required = false)
+    private PerformanceQuerySupport performanceQuerySupport;
+
     public List<Driver> getAll() {
-        return repository.findAll();
+        return performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDriverSummaries(true)
+                : repository.findAll();
     }
 
     @Transactional(readOnly = true)
     public List<Driver> getAll(String search, DriverStatus status) {
         String query = search != null ? search.trim().toLowerCase() : "";
-        return repository.findAll().stream()
+        List<Driver> source = performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDriverSummaries(true)
+                : repository.findAll();
+        return source.stream()
                 .filter(d -> status == null || d.getStatus() == status)
                 .filter(d -> query.isEmpty()
                         || (d.getName() != null && d.getName().toLowerCase().contains(query))
@@ -201,6 +212,9 @@ public class DriverService {
                         userRepository.save(u);
                     } else {
                         userRepository.deleteById(u.getId());
+                    }
+                    if (authLookupCache != null) {
+                        authLookupCache.evictUser(u.getId(), u.getEmail());
                     }
                 }
             });
@@ -625,7 +639,10 @@ public class DriverService {
 
     @Transactional(readOnly = true)
     public List<Driver> getSubmissions(DriverVerificationStatus status) {
-        return repository.findAll().stream()
+        List<Driver> source = performanceQuerySupport != null
+                ? performanceQuerySupport.findAllDriverSummaries(false)
+                : repository.findAll();
+        return source.stream()
                 .filter(d -> status == null || d.getVerificationStatus() == status)
                 .sorted(Comparator.comparingInt((Driver d) -> verificationSortOrder(d.getVerificationStatus()))
                         .thenComparing(Driver::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))

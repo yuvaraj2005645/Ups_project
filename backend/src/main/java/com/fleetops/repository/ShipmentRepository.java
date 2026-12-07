@@ -24,4 +24,13 @@ public interface ShipmentRepository extends JpaRepository<Shipment, String>, Jpa
     List<Shipment> findByCustomerId(String customerId);
     List<Shipment> findByWarehouseId(String warehouseId);
     List<Shipment> findByPriority(ShipmentPriority priority);
+
+    @Query("SELECT s.customerId, s.status, COUNT(s) FROM Shipment s WHERE s.customerId IS NOT NULL GROUP BY s.customerId, s.status")
+    List<Object[]> countShipmentsByCustomerAndStatus();
+
+    @Query("SELECT s.warehouseId, COUNT(s), COALESCE(SUM(s.volumeM3), 0) FROM Shipment s "
+            + "WHERE s.warehouseId IS NOT NULL "
+            + "AND s.status NOT IN (com.fleetops.model.ShipmentStatus.DELIVERED, com.fleetops.model.ShipmentStatus.CANCELLED) "
+            + "GROUP BY s.warehouseId")
+    List<Object[]> aggregateActiveLoadByWarehouse();
 }
