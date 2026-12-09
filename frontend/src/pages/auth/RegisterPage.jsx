@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Eye,
@@ -15,6 +15,7 @@ import {
   Shield
 } from "lucide-react";
 import { authService } from "../../services/authService";
+import { extractApiErrorMessage, warmUpBackend } from "../../services/api";
 import { useToast } from "../../components/Toast";
 import { AuthHeroCarousel } from "../../components/auth/AuthHeroCarousel";
 import "./LoginPage.css";
@@ -52,6 +53,10 @@ export const RegisterPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [registrationResult, setRegistrationResult] = useState(null);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -108,11 +113,9 @@ export const RegisterPage = () => {
       setPassword("");
       setConfirmPassword("");
     } catch (err) {
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        "Registration failed. Please check your details.";
-      setErrorMsg(msg);
+      setErrorMsg(
+        extractApiErrorMessage(err, "Registration failed. Please check your details.")
+      );
     } finally {
       setIsLoading(false);
     }
@@ -165,6 +168,8 @@ export const RegisterPage = () => {
                           ? "An email confirmation has been sent to your registered email address."
                           : registrationResult.emailStatus === "QUEUED"
                           ? "An email confirmation has been queued for delivery to your registered email address."
+                          : registrationResult.emailStatus === "FAILED" || registrationResult.emailStatus === "UNAVAILABLE"
+                          ? "Your account was created and is awaiting Admin approval, though the confirmation email could not be delivered right now."
                           : "Please wait for Admin review; you will be notified once approved."}
                       </p>
                     </div>

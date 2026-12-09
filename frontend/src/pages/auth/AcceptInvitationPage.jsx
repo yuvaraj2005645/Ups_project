@@ -14,6 +14,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { authService } from "../../services/authService";
+import { extractApiErrorMessage, warmUpBackend } from "../../services/api";
 import { useToast } from "../../components/Toast";
 import { AuthHeroCarousel } from "../../components/auth/AuthHeroCarousel";
 import { formatDateTime } from "../../utils/formatters";
@@ -48,6 +49,7 @@ export const AcceptInvitationPage = () => {
   const [declined, setDeclined] = useState(false);
 
   useEffect(() => {
+    warmUpBackend();
     let active = true;
     const verify = async () => {
       if (!token) {
@@ -69,7 +71,7 @@ export const AcceptInvitationPage = () => {
         }
       } catch (err) {
         if (active) {
-          setVerifyError(err.response?.data?.message || "Unable to verify administrator invitation.");
+          setVerifyError(extractApiErrorMessage(err, "Unable to verify administrator invitation."));
         }
       } finally {
         if (active) {
@@ -119,7 +121,7 @@ export const AcceptInvitationPage = () => {
       setActivatedUser(res?.data || { email: verification?.email, role: verification?.role });
       success("Account Activated", res?.message || "Your administrator account is now active.");
     } catch (err) {
-      const msg = err.response?.data?.message || "Could not accept administrator invitation.";
+      const msg = extractApiErrorMessage(err, "Could not accept administrator invitation.");
       setFormError(msg);
       error("Activation Failed", msg);
     } finally {
@@ -135,7 +137,7 @@ export const AcceptInvitationPage = () => {
       setDeclined(true);
       success("Invitation Declined", "The administrator invitation has been declined.");
     } catch (err) {
-      const msg = err.response?.data?.message || "Could not decline invitation.";
+      const msg = extractApiErrorMessage(err, "Could not decline invitation.");
       setFormError(msg);
       error("Decline Failed", msg);
     } finally {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   Eye,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../components/Toast";
 import { AuthHeroCarousel } from "../../components/auth/AuthHeroCarousel";
+import { extractApiErrorMessage, warmUpBackend } from "../../services/api";
 import "./LoginPage.css";
 
 const resolveDashboardPath = (role) => {
@@ -36,6 +37,10 @@ export const LoginPage = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   const isPendingApprovalError =
     typeof errorMsg === "string" && errorMsg.toLowerCase().includes("awaiting admin approval");
@@ -68,11 +73,9 @@ export const LoginPage = () => {
       success("Welcome back!", `Signed in as ${result.name}`);
       navigate(resolveDashboardPath(result.role), { replace: true });
     } catch (err) {
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        "Invalid credentials. Please verify your email and password.";
-      setErrorMsg(msg);
+      setErrorMsg(
+        extractApiErrorMessage(err, "Invalid credentials. Please verify your email and password.")
+      );
     } finally {
       setIsLoading(false);
     }

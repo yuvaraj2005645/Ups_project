@@ -62,10 +62,12 @@ public class AuthService {
     @Value("${fleetops.auth.otp-expiry-minutes:5}")
     private int otpExpiryMinutes = 5;
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public LoginResponse login(LoginRequest request) {
         return login(request, null);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public LoginResponse login(LoginRequest request, HttpServletRequest httpRequest) {
         User user = userRepository.findByEmailIgnoreCase(request.getEmail())
                 .orElseThrow(() -> new BusinessRuleException("Invalid email or password"));
@@ -126,6 +128,11 @@ public class AuthService {
         String sessionId = null;
         if (accountSecurityService != null) {
             sessionId = accountSecurityService.startSessionAndRecordSuccess(user, meta);
+        } else if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> {
+                user.setLastLogin(LocalDateTime.now());
+                userRepository.save(user);
+            });
         } else {
             user.setLastLogin(LocalDateTime.now());
             userRepository.save(user);

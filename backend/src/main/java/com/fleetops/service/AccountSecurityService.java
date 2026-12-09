@@ -438,6 +438,7 @@ public class AccountSecurityService {
         return getTwoFactorStatus(email);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void issueLoginTwoFactorChallenge(User user) {
         if (!emailService.isConfigured()) {
             throw new BusinessRuleException("Email delivery (SMTP) is unavailable to dispatch your 2FA verification code.");
@@ -453,11 +454,14 @@ public class AccountSecurityService {
         String rawOtp = generateSixDigitOtp();
         emailService.sendTwoFactorOtpEmail(user.getEmail(), rawOtp, "FleetOps Sign-In Verification");
         int expiry = otpExpiryMinutes > 0 ? otpExpiryMinutes : 5;
-        user.setTwoFactorOtpHash(passwordEncoder.encode(rawOtp));
-        user.setTwoFactorOtpExpiresAt(now.plusMinutes(expiry));
-        user.setTwoFactorOtpAttempts(0);
-        user.setTwoFactorOtpLastSentAt(now);
-        userRepository.save(user);
+        String encodedOtp = passwordEncoder.encode(rawOtp);
+        runInTx(() -> {
+            user.setTwoFactorOtpHash(encodedOtp);
+            user.setTwoFactorOtpExpiresAt(now.plusMinutes(expiry));
+            user.setTwoFactorOtpAttempts(0);
+            user.setTwoFactorOtpLastSentAt(now);
+            userRepository.save(user);
+        });
     }
 
     public boolean verifyLoginTwoFactorOtp(User user, String otp) {

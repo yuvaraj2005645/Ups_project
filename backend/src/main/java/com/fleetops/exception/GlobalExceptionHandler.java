@@ -3,8 +3,11 @@ package com.fleetops.exception;
 import com.fleetops.dto.ApiResponse;
 import jakarta.persistence.OptimisticLockException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -150,6 +153,17 @@ public class GlobalExceptionHandler {
         }
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.error(userMessage));
+    }
+
+    @ExceptionHandler({
+            DataAccessResourceFailureException.class,
+            CannotGetJdbcConnectionException.class,
+            QueryTimeoutException.class
+    })
+    public ResponseEntity<ApiResponse<Void>> handleDatabaseConnectivityIssue(Exception ex) {
+        log.error("Database connectivity or query timeout error: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error("The database service is temporarily busy or waking up. Please try again in a few seconds."));
     }
 
     @ExceptionHandler(Exception.class)

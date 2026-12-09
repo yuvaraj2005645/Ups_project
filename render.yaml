@@ -26,6 +26,14 @@ services:
         value: https://fleetops-frontend-nine.vercel.app
       - key: FLEETOPS_MAIL_ENABLED
         value: "true"
+      - key: MAIL_PROVIDER
+        value: auto
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
       - key: SPRING_MAIL_HOST
         value: smtp.gmail.com
       - key: SPRING_MAIL_PORT

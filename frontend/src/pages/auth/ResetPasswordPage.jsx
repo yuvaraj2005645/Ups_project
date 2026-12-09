@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Lock, Eye, EyeOff, AlertCircle, ArrowLeft, Shield, CheckCircle2 } from "lucide-react";
 import { authService } from "../../services/authService";
+import { extractApiErrorMessage, warmUpBackend } from "../../services/api";
 import { useToast } from "../../components/Toast";
 
 export const ResetPasswordPage = () => {
@@ -17,6 +18,10 @@ export const ResetPasswordPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   const getStrength = (pass) => {
     let score = 0;
@@ -61,9 +66,7 @@ export const ResetPasswordPage = () => {
       success("Success!", "Password updated successfully. Please sign in with your new password.");
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message ||
-          err.message ||
-          "Failed to reset password. The link or token may have expired."
+        extractApiErrorMessage(err, "Failed to reset password. The link or token may have expired.")
       );
     } finally {
       setIsLoading(false);

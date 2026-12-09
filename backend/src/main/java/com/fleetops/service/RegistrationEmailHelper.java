@@ -14,7 +14,7 @@ import java.util.function.Function;
 @Slf4j
 final class RegistrationEmailHelper {
 
-    private static final long WAIT_TIMEOUT_MS = 3500L;
+    private static final long WAIT_TIMEOUT_MS = 1500L;
 
     private RegistrationEmailHelper() {
     }

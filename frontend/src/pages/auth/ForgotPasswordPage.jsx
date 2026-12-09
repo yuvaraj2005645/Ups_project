@@ -5,6 +5,7 @@ import {
   KeyRound, RefreshCw, ArrowRight
 } from "lucide-react";
 import { authService } from "../../services/authService";
+import { extractApiErrorMessage, warmUpBackend } from "../../services/api";
 import { useToast } from "../../components/Toast";
 
 export const ForgotPasswordPage = () => {
@@ -29,6 +30,10 @@ export const ForgotPasswordPage = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
   // 5-minute OTP validity countdown (300 seconds)
   const [otpExpirySeconds, setOtpExpirySeconds] = useState(300);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   useEffect(() => {
     let timer;
@@ -72,7 +77,7 @@ export const ForgotPasswordPage = () => {
       setOtpExpirySeconds(300);
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || err.message || "Unable to send the verification email right now. Please try again later."
+        extractApiErrorMessage(err, "Unable to send the verification email right now. Please try again later.")
       );
     } finally {
       setIsLoading(false);
@@ -93,7 +98,7 @@ export const ForgotPasswordPage = () => {
       setOtp("");
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || err.message || "Failed to resend OTP. Please wait before trying again."
+        extractApiErrorMessage(err, "Failed to resend OTP. Please wait before trying again.")
       );
     } finally {
       setIsLoading(false);
@@ -121,8 +126,7 @@ export const ForgotPasswordPage = () => {
       setResetToken(data.resetToken);
       setStep(3);
     } catch (err) {
-      const msg = err.response?.data?.message || err.message || "Invalid OTP. Please try again.";
-      setErrorMsg(msg);
+      setErrorMsg(extractApiErrorMessage(err, "Invalid OTP. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -156,7 +160,7 @@ export const ForgotPasswordPage = () => {
       setStep(4);
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || err.message || "Failed to update password. Please try again."
+        extractApiErrorMessage(err, "Failed to update password. Please try again.")
       );
     } finally {
       setIsLoading(false);
