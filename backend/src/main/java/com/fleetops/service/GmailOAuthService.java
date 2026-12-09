@@ -30,7 +30,9 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -94,6 +96,7 @@ public class GmailOAuthService {
     private volatile UserCredentials cachedCredentials;
     private volatile String cachedRefreshTokenFingerprint;
     private volatile String lastError;
+    private volatile String lastDecryptionError;
     private volatile String lastMessageId;
     private volatile Instant lastSuccessAt;
 
@@ -104,10 +107,15 @@ public class GmailOAuthService {
     public static class GmailOAuthStatus {
         private boolean enabled;
         private boolean configured;
+        private boolean oauthClientConfigured;
+        private boolean senderConfigured;
+        private boolean refreshTokenAvailable;
         private boolean hasClientId;
         private boolean hasClientSecret;
         private boolean hasRefreshToken;
         private String refreshTokenSource;
+        private String authorizationStatus;
+        private List<String> missingRequirements;
         private String senderEmail;
         private String redirectUri;
         private String scope;
@@ -136,18 +144,14 @@ public class GmailOAuthService {
 
     @PostConstruct
     void logStartupSummary() {
-        String source = resolveRefreshTokenSource();
-        if (!mailEnabled) {
+        GmailOAuthStatus status = getStatus();
+        if (!status.isEnabled()) {
             log.info("[FleetOps Gmail OAuth] Gmail API email delivery is disabled (GMAIL_API_ENABLED=false).");
-        } else if (isReady()) {
-            log.info("[FleetOps Gmail OAuth] Gmail API ready (senderConfigured={}, refreshTokenSource={}, scope={}).",
-                    !getSenderEmail().isBlank(), source, GMAIL_SEND_SCOPE);
+        } else if (status.isConfigured()) {
+            log.info("[FleetOps Gmail OAuth] Gmail API ready (authorizationStatus={}, senderConfigured={}, refreshTokenSource={}, scope={}).",
+                    status.getAuthorizationStatus(), status.isSenderConfigured(), status.getRefreshTokenSource(), GMAIL_SEND_SCOPE);
         } else {
-            log.warn("[FleetOps Gmail OAuth] Gmail API is not yet fully configured "
-                            + "(hasClientId={}, hasClientSecret={}, hasRefreshToken={}, hasSenderEmail={}). "
-                            + "Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_SENDER_EMAIL, and GOOGLE_REDIRECT_URI "
-                            + "and complete the one-time Admin OAuth2 consent or set GOOGLE_REFRESH_TOKEN.",
-                    hasClientId(), hasClientSecret(), !"NONE".equals(source), !getSenderEmail().isBlank());
+            log.warn("[FleetOps Gmail OAuth] Gmail API not ready ({}).", describeConfigurationIssue(status));
         }
     }
 
@@ -169,26 +173,33 @@ public class GmailOAuthService {
 
     public boolean isReady() {
         return mailEnabled
-                && hasClientId()
-                && hasClientSecret()
-                && !getSenderEmail().isBlank()
+                && isOAuthClientConfigured()
+                && isSenderConfigured()
                 && !resolveRefreshToken().isBlank();
     }
 
+    public boolean isOAuthClientConfigured() {
+        return hasClientId() && hasClientSecret();
+    }
+
+    public boolean isSenderConfigured() {
+        return !getSenderEmail().isBlank();
+    }
+
     public String getSenderEmail() {
-        return senderEmail != null ? senderEmail.trim() : "";
+        return cleanConfigValue(senderEmail);
     }
 
     public String getRedirectUri() {
-        return redirectUri != null ? redirectUri.trim() : "";
+        return cleanConfigValue(redirectUri);
     }
 
     public boolean hasClientId() {
-        return clientId != null && !clientId.isBlank();
+        return !cleanConfigValue(clientId).isBlank();
     }
 
     public boolean hasClientSecret() {
-        return clientSecret != null && !clientSecret.isBlank();
+        return !cleanConfigValue(clientSecret).isBlank();
     }
 
     public OAuthAuthorizationInit createAuthorizationUrl(String adminEmail) {
@@ -215,7 +226,7 @@ public class GmailOAuthService {
         persistPendingState(pending);
 
         StringBuilder url = new StringBuilder(GOOGLE_AUTH_ENDPOINT)
-                .append("?client_id=").append(urlEncode(clientId.trim()))
+                .append("?client_id=").append(urlEncode(cleanConfigValue(clientId)))
                 .append("&redirect_uri=").append(urlEncode(cleanRedirectUri))
                 .append("&response_type=code")
                 .append("&scope=").append(urlEncode(GMAIL_SEND_SCOPE))
@@ -260,8 +271,8 @@ public class GmailOAuthService {
 
         try {
             String formBody = "code=" + urlEncode(code.trim())
-                    + "&client_id=" + urlEncode(clientId.trim())
-                    + "&client_secret=" + urlEncode(clientSecret.trim())
+                    + "&client_id=" + urlEncode(cleanConfigValue(clientId))
+                    + "&client_secret=" + urlEncode(cleanConfigValue(clientSecret))
                     + "&redirect_uri=" + urlEncode(getRedirectUri())
                     + "&grant_type=authorization_code";
 
@@ -305,13 +316,14 @@ public class GmailOAuthService {
             persistEncryptedRefreshToken(refreshToken, matched.adminEmail());
             synchronized (credentialLock) {
                 this.cachedCredentials = UserCredentials.newBuilder()
-                        .setClientId(clientId.trim())
-                        .setClientSecret(clientSecret.trim())
+                        .setClientId(cleanConfigValue(clientId))
+                        .setClientSecret(cleanConfigValue(clientSecret))
                         .setRefreshToken(refreshToken)
                         .setAccessToken(new AccessToken(accessToken, java.util.Date.from(Instant.now().plusSeconds(Math.max(60L, expiresIn)))))
                         .build();
                 this.cachedRefreshTokenFingerprint = sha256Hex(refreshToken);
                 this.lastError = null;
+                this.lastDecryptionError = null;
             }
 
             if (auditLogService != null) {
@@ -355,8 +367,8 @@ public class GmailOAuthService {
         synchronized (credentialLock) {
             if (cachedCredentials == null || !fingerprint.equals(cachedRefreshTokenFingerprint)) {
                 cachedCredentials = UserCredentials.newBuilder()
-                        .setClientId(clientId.trim())
-                        .setClientSecret(clientSecret.trim())
+                        .setClientId(cleanConfigValue(clientId))
+                        .setClientSecret(cleanConfigValue(clientSecret))
                         .setRefreshToken(refreshToken)
                         .build();
                 cachedRefreshTokenFingerprint = fingerprint;
@@ -374,8 +386,8 @@ public class GmailOAuthService {
             }
             if (cachedCredentials == null || !sha256Hex(refreshToken).equals(cachedRefreshTokenFingerprint)) {
                 cachedCredentials = UserCredentials.newBuilder()
-                        .setClientId(clientId.trim())
-                        .setClientSecret(clientSecret.trim())
+                        .setClientId(cleanConfigValue(clientId))
+                        .setClientSecret(cleanConfigValue(clientSecret))
                         .setRefreshToken(refreshToken)
                         .build();
                 cachedRefreshTokenFingerprint = sha256Hex(refreshToken);
@@ -389,6 +401,7 @@ public class GmailOAuthService {
         synchronized (credentialLock) {
             cachedCredentials = null;
             cachedRefreshTokenFingerprint = null;
+            lastDecryptionError = null;
         }
         if (appSettingRepository != null) {
             appSettingRepository.findById(SETTING_REFRESH_TOKEN_ENC)
@@ -413,48 +426,137 @@ public class GmailOAuthService {
 
     public GmailOAuthStatus getStatus() {
         String source = resolveRefreshTokenSource();
+        boolean oauthClientConfigured = isOAuthClientConfigured();
+        boolean senderConfigured = isSenderConfigured();
+        boolean refreshTokenAvailable = !"NONE".equals(source);
+        boolean configured = mailEnabled && oauthClientConfigured && senderConfigured && refreshTokenAvailable;
+
+        List<String> missing = new ArrayList<>();
+        if (!mailEnabled) {
+            missing.add("GMAIL_API_ENABLED (currently disabled)");
+        }
+        if (!hasClientId()) {
+            missing.add("GOOGLE_CLIENT_ID");
+        }
+        if (!hasClientSecret()) {
+            missing.add("GOOGLE_CLIENT_SECRET");
+        }
+        if (!senderConfigured) {
+            missing.add("GOOGLE_SENDER_EMAIL");
+        }
+        if (!refreshTokenAvailable) {
+            if (lastDecryptionError != null && !lastDecryptionError.isBlank()) {
+                missing.add("REFRESH_TOKEN_DECRYPTION_FAILED (re-authorize Gmail via Admin Settings)");
+            } else {
+                missing.add("REFRESH_TOKEN (authorize via Admin Settings or set GOOGLE_REFRESH_TOKEN)");
+            }
+        }
+
+        String authStatus;
+        if (!mailEnabled) {
+            authStatus = "DISABLED";
+        } else if (!oauthClientConfigured) {
+            authStatus = "CLIENT_NOT_CONFIGURED";
+        } else if (!senderConfigured) {
+            authStatus = "SENDER_NOT_CONFIGURED";
+        } else if (!refreshTokenAvailable) {
+            authStatus = (lastDecryptionError != null && !lastDecryptionError.isBlank())
+                    ? "TOKEN_DECRYPTION_FAILED"
+                    : "AUTHORIZATION_REQUIRED";
+        } else {
+            authStatus = "CONNECTED";
+        }
+
+        String effectiveLastError = lastError != null ? lastError : lastDecryptionError;
+
         return GmailOAuthStatus.builder()
                 .enabled(mailEnabled)
-                .configured(isReady())
+                .configured(configured)
+                .oauthClientConfigured(oauthClientConfigured)
+                .senderConfigured(senderConfigured)
+                .refreshTokenAvailable(refreshTokenAvailable)
                 .hasClientId(hasClientId())
                 .hasClientSecret(hasClientSecret())
-                .hasRefreshToken(!"NONE".equals(source))
+                .hasRefreshToken(refreshTokenAvailable)
                 .refreshTokenSource(source)
+                .authorizationStatus(authStatus)
+                .missingRequirements(List.copyOf(missing))
                 .senderEmail(getSenderEmail())
                 .redirectUri(getRedirectUri())
                 .scope(GMAIL_SEND_SCOPE)
-                .lastError(lastError)
+                .lastError(effectiveLastError)
                 .lastMessageId(lastMessageId)
                 .lastSuccessAt(lastSuccessAt != null ? lastSuccessAt.toString() : null)
                 .build();
     }
 
+    public String describeConfigurationIssue() {
+        return describeConfigurationIssue(getStatus());
+    }
+
+    private String describeConfigurationIssue(GmailOAuthStatus status) {
+        return "enabled=" + status.isEnabled()
+                + ", oauthClientConfigured=" + status.isOauthClientConfigured()
+                + ", senderConfigured=" + status.isSenderConfigured()
+                + ", refreshTokenAvailable=" + status.isRefreshTokenAvailable()
+                + ", refreshTokenSource=" + status.getRefreshTokenSource()
+                + ", authorizationStatus=" + status.getAuthorizationStatus()
+                + ", missing=" + status.getMissingRequirements();
+    }
+
     String resolveRefreshToken() {
-        if (configuredRefreshToken != null && !configuredRefreshToken.isBlank()) {
-            return configuredRefreshToken.trim();
+        String dbToken = resolveDatabaseRefreshToken();
+        if (!dbToken.isBlank()) {
+            return dbToken;
         }
-        if (appSettingRepository != null) {
-            Optional<AppSetting> saved = appSettingRepository.findById(SETTING_REFRESH_TOKEN_ENC);
-            if (saved.isPresent() && saved.get().getValue() != null && !saved.get().getValue().isBlank()) {
-                try {
-                    return decryptSecret(saved.get().getValue().trim());
-                } catch (Exception ex) {
-                    log.error("[FleetOps Gmail OAuth] Unable to decrypt persisted refresh token: {}", sanitize(ex.getMessage()));
-                    return "";
+        String envToken = cleanConfigValue(configuredRefreshToken);
+        if (!envToken.isBlank()) {
+            return envToken;
+        }
+        return "";
+    }
+
+    private String resolveDatabaseRefreshToken() {
+        if (appSettingRepository == null) {
+            return "";
+        }
+        Optional<AppSetting> saved = appSettingRepository.findById(SETTING_REFRESH_TOKEN_ENC);
+        if (saved.isPresent() && saved.get().getValue() != null && !saved.get().getValue().isBlank()) {
+            try {
+                String decrypted = decryptSecret(saved.get().getValue().trim());
+                if (!decrypted.isBlank()) {
+                    this.lastDecryptionError = null;
+                    return decrypted.trim();
                 }
+            } catch (Exception ex) {
+                String sanitized = sanitize(ex.getMessage());
+                this.lastDecryptionError = "Stored refresh token decryption failed (" + sanitized + "). Re-authorize Gmail in Admin Settings.";
+                log.error("[FleetOps Gmail OAuth] Unable to decrypt persisted refresh token: {}", sanitized);
+                return "";
             }
         }
         return "";
     }
 
     private String resolveRefreshTokenSource() {
-        if (configuredRefreshToken != null && !configuredRefreshToken.isBlank()) {
-            return "ENVIRONMENT";
-        }
-        if (appSettingRepository != null && !resolveRefreshToken().isBlank()) {
+        if (!resolveDatabaseRefreshToken().isBlank()) {
             return "DATABASE";
         }
+        if (!cleanConfigValue(configuredRefreshToken).isBlank()) {
+            return "ENVIRONMENT";
+        }
         return "NONE";
+    }
+
+    private static String cleanConfigValue(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || (trimmed.startsWith("<") && trimmed.endsWith(">"))) {
+            return "";
+        }
+        return trimmed;
     }
 
     private void persistEncryptedRefreshToken(String refreshToken, String updatedBy) throws Exception {

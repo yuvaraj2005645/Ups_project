@@ -112,4 +112,28 @@ public class EmailServiceTest {
         assertThrows(BusinessRuleException.class,
                 () -> emailService.sendOtpEmail("ravi@example.com", "654321"));
     }
+
+    @Test
+    @DisplayName("Registration welcome email dispatches via Gmail API when DB-backed Gmail OAuth is authorized")
+    void welcomeEmailDispatchesWhenDatabaseBackedOAuthReady() throws Exception {
+        GmailApiEmailService gmailApiEmailService = mock(GmailApiEmailService.class);
+        GmailOAuthService gmailOAuthService = mock(GmailOAuthService.class);
+        when(gmailApiEmailService.isConfigured()).thenReturn(true);
+        when(gmailOAuthService.isReady()).thenReturn(true);
+        when(gmailApiEmailService.sendEmail(anyString(), anyString(), any())).thenReturn("gmail-welcome-001");
+
+        EmailService emailService = new EmailService(new EmailTemplateService(), gmailApiEmailService, gmailOAuthService);
+        UserDTO user = UserDTO.builder()
+                .id("USR-9")
+                .name("Kavya Driver")
+                .email("kavya@example.com")
+                .role(Role.DRIVER)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        EmailDispatchResult welcome = emailService.sendWelcomeEmail(user);
+        assertTrue(welcome.isSent());
+        assertEquals(EmailDispatchResult.Status.SENT, welcome.getStatus());
+        verify(gmailApiEmailService, times(1)).sendEmail(eq("kavya@example.com"), anyString(), any());
+    }
 }

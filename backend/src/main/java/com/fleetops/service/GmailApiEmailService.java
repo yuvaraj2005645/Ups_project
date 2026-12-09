@@ -69,6 +69,13 @@ public class GmailApiEmailService {
         return gmailOAuthService != null && gmailOAuthService.isReady();
     }
 
+    public String describeConfigurationIssue() {
+        if (gmailOAuthService == null) {
+            return "gmailOAuthService bean unavailable";
+        }
+        return gmailOAuthService.describeConfigurationIssue();
+    }
+
     /**
      * Builds an RFC 2822 multipart MIME email (plain-text + HTML UTF-8), encodes it in
      * Base64 URL-safe format, and sends it through Gmail API users.messages.send over HTTPS.

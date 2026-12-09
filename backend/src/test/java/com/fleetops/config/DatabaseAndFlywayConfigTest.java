@@ -52,7 +52,7 @@ class DatabaseAndFlywayConfigTest {
         assertTrue(Integer.parseInt(prod.getProperty("spring.datasource.hikari.connection-timeout")) >= 30000);
         assertEquals("-1", prod.getProperty("spring.datasource.hikari.initialization-fail-timeout"));
 
-        assertEquals("${GMAIL_API_ENABLED:true}", prod.getProperty("fleetops.mail.enabled"));
+        assertEquals("${GMAIL_API_ENABLED:${FLEETOPS_MAIL_ENABLED:true}}", prod.getProperty("fleetops.mail.enabled"));
         assertEquals(
                 "${GOOGLE_REDIRECT_URI:https://fleetops-backend-q27d.onrender.com/api/admin/email/oauth/callback}",
                 prod.getProperty("fleetops.gmail.redirect-uri")

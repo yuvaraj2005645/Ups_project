@@ -535,7 +535,7 @@ export const SettingsPage = () => {
             <div>
               <span className="block text-[11px] font-semibold text-slate-500">OAuth Client Credentials</span>
               <span className="font-medium text-slate-900">
-                {gmailStatus.hasClientId && gmailStatus.hasClientSecret
+                {(gmailStatus.oauthClientConfigured ?? (gmailStatus.hasClientId && gmailStatus.hasClientSecret))
                   ? "Configured on backend"
                   : "Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET"}
               </span>
@@ -546,6 +546,12 @@ export const SettingsPage = () => {
                 {gmailStatus.scope || "https://www.googleapis.com/auth/gmail.send"}
               </span>
             </div>
+            {Array.isArray(gmailStatus.missingRequirements) && gmailStatus.missingRequirements.length > 0 && (
+              <div className="sm:col-span-2">
+                <span className="block text-[11px] font-semibold text-amber-700">Missing Requirements</span>
+                <span className="text-[11px] text-amber-800">{gmailStatus.missingRequirements.join(", ")}</span>
+              </div>
+            )}
             {gmailStatus.redirectUri && (
               <div className="sm:col-span-2">
                 <span className="block text-[11px] font-semibold text-slate-500">Configured Redirect URI</span>

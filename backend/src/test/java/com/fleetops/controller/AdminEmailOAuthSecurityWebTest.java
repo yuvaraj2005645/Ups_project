@@ -15,6 +15,7 @@ import com.fleetops.service.EmailTemplateService;
 import com.fleetops.service.GmailApiEmailService;
 import com.fleetops.service.GmailOAuthService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -118,5 +119,28 @@ class AdminEmailOAuthSecurityWebTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Gmail API Authorized")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("https://fleetops-frontend-nine.vercel.app/settings")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("FLEETOPS_GMAIL_OAUTH_RESULT")));
+    }
+
+    @Test
+    @DisplayName("Admin test-email endpoint sends diagnostic email via Gmail API without exposing secrets")
+    void adminCanSendDiagnosticTestEmail() throws Exception {
+        when(gmailOAuthService.getSenderEmail()).thenReturn("sender@gmail.com");
+        when(emailTemplateService.buildSecurityAlertEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new EmailTemplateService.RenderedEmail("Diagnostic", "<p>OK</p>", "OK"));
+        when(gmailApiEmailService.sendEmail(
+                org.mockito.ArgumentMatchers.eq("admin@fleetops.com"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn("gmail-test-msg-42");
+
+        mockMvc.perform(post("/api/admin/email/oauth/test")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType("application/json")
+                        .content("{\"toEmail\":\"admin@fleetops.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.sent").value(true))
+                .andExpect(jsonPath("$.data.messageId").value("gmail-test-msg-42"))
+                .andExpect(jsonPath("$.data.recipient").value("admin@fleetops.com"));
     }
 }

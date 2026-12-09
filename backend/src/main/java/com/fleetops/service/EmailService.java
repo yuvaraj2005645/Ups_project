@@ -57,6 +57,16 @@ public class EmailService {
                 && (gmailOAuthService == null || gmailOAuthService.isReady());
     }
 
+    private String describeConfigurationIssue() {
+        if (gmailOAuthService != null) {
+            return gmailOAuthService.describeConfigurationIssue();
+        }
+        if (gmailApiEmailService != null) {
+            return gmailApiEmailService.describeConfigurationIssue();
+        }
+        return "GmailApiEmailService bean is not wired";
+    }
+
     /**
      * Sends a real 6-digit password reset OTP email via Gmail API over HTTPS.
      * Throws BusinessRuleException if Gmail API is unconfigured or rejects delivery.
@@ -64,7 +74,8 @@ public class EmailService {
      */
     public void sendOtpEmail(String toEmail, String otp) {
         if (!isConfigured()) {
-            log.error("[FleetOps Email Service] Gmail API OAuth2 delivery is disabled or not configured.");
+            log.error("[FleetOps Email Service] Gmail API OAuth2 delivery is disabled or not configured ({}).",
+                    describeConfigurationIssue());
             throw new BusinessRuleException("Unable to send the verification email right now. Please try again later.");
         }
 
@@ -91,7 +102,8 @@ public class EmailService {
         }
 
         if (!isConfigured()) {
-            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping welcome email for role {}.", user.getRole());
+            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping welcome email for role {} ({}).",
+                    user.getRole(), describeConfigurationIssue());
             return EmailDispatchResult.unavailable();
         }
 
@@ -119,8 +131,8 @@ public class EmailService {
             return EmailDispatchResult.failed();
         }
         if (!isConfigured()) {
-            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping registration pending email for user ID {}.",
-                    user.getId());
+            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping registration pending email for user ID {} ({}).",
+                    user.getId(), describeConfigurationIssue());
             return EmailDispatchResult.unavailable();
         }
         EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildRegistrationPendingEmail(user);
@@ -146,7 +158,8 @@ public class EmailService {
             return EmailDispatchResult.failed();
         }
         if (!isConfigured()) {
-            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping approval email for user ID {}.", user.getId());
+            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping approval email for user ID {} ({}).",
+                    user.getId(), describeConfigurationIssue());
             return EmailDispatchResult.unavailable();
         }
         EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAccountApprovedEmail(user, resolveLoginUrl());
@@ -172,7 +185,8 @@ public class EmailService {
             return EmailDispatchResult.failed();
         }
         if (!isConfigured()) {
-            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping rejection email for user ID {}.", user.getId());
+            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping rejection email for user ID {} ({}).",
+                    user.getId(), describeConfigurationIssue());
             return EmailDispatchResult.unavailable();
         }
         EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAccountRejectedEmail(user, reason);
@@ -206,7 +220,8 @@ public class EmailService {
 
     public void sendTwoFactorOtpEmail(String toEmail, String otp, String purposeLabel) {
         if (!isConfigured()) {
-            log.error("[FleetOps Email Service] Gmail API OAuth2 delivery is disabled or not configured.");
+            log.error("[FleetOps Email Service] Gmail API OAuth2 delivery is disabled or not configured ({}).",
+                    describeConfigurationIssue());
             throw new BusinessRuleException("Email delivery is not configured on the server.");
         }
         EmailTemplateService.RenderedEmail rendered =
@@ -248,7 +263,8 @@ public class EmailService {
             return EmailDispatchResult.failed();
         }
         if (!isConfigured()) {
-            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping admin invitation email to {}.", toEmail);
+            log.warn("[FleetOps Email Service] Gmail API unavailable; skipping admin invitation email to {} ({}).",
+                    toEmail, describeConfigurationIssue());
             return EmailDispatchResult.unavailable();
         }
         EmailTemplateService.RenderedEmail rendered = emailTemplateService.buildAdminInvitationEmail(

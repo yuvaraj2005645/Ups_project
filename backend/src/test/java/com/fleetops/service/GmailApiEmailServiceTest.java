@@ -282,4 +282,78 @@ class GmailApiEmailServiceTest {
         assertEquals(3, calls.get());
         assertNotNull(oauth.getStatus().getLastError());
     }
+
+    @Test
+    @DisplayName("Diagnostics accurately report disabled Gmail, missing client ID/secret, missing sender, and missing token")
+    void statusAndDiagnosticsReportExactMissingRequirements() {
+        GmailOAuthService disabled = createReadyOAuthService();
+        ReflectionTestUtils.setField(disabled, "mailEnabled", false);
+        assertFalse(disabled.isReady());
+        assertEquals("DISABLED", disabled.getStatus().getAuthorizationStatus());
+        assertFalse(disabled.getStatus().isEnabled());
+
+        GmailOAuthService noClientId = createReadyOAuthService();
+        ReflectionTestUtils.setField(noClientId, "clientId", "");
+        assertFalse(noClientId.isReady());
+        assertFalse(noClientId.getStatus().isOauthClientConfigured());
+        assertEquals("CLIENT_NOT_CONFIGURED", noClientId.getStatus().getAuthorizationStatus());
+        assertTrue(noClientId.getStatus().getMissingRequirements().contains("GOOGLE_CLIENT_ID"));
+
+        GmailOAuthService noClientSecret = createReadyOAuthService();
+        ReflectionTestUtils.setField(noClientSecret, "clientSecret", "   ");
+        assertFalse(noClientSecret.isReady());
+        assertFalse(noClientSecret.getStatus().isOauthClientConfigured());
+        assertTrue(noClientSecret.getStatus().getMissingRequirements().contains("GOOGLE_CLIENT_SECRET"));
+
+        GmailOAuthService noSender = createReadyOAuthService();
+        ReflectionTestUtils.setField(noSender, "senderEmail", "");
+        assertFalse(noSender.isReady());
+        assertFalse(noSender.getStatus().isSenderConfigured());
+        assertEquals("SENDER_NOT_CONFIGURED", noSender.getStatus().getAuthorizationStatus());
+        assertTrue(noSender.getStatus().getMissingRequirements().contains("GOOGLE_SENDER_EMAIL"));
+
+        GmailOAuthService noToken = createReadyOAuthService();
+        ReflectionTestUtils.setField(noToken, "configuredRefreshToken", "<obtained-via-one-time-admin-oauth-consent>");
+        assertFalse(noToken.isReady());
+        assertFalse(noToken.getStatus().isRefreshTokenAvailable());
+        assertEquals("NONE", noToken.getStatus().getRefreshTokenSource());
+        assertEquals("AUTHORIZATION_REQUIRED", noToken.getStatus().getAuthorizationStatus());
+    }
+
+    @Test
+    @DisplayName("Database encrypted refresh token loads from app_settings without GOOGLE_REFRESH_TOKEN env var and handles decryption failure")
+    void databaseRefreshTokenLoadsAndDecryptionFailureIsDiagnosed() throws Exception {
+        AppSettingRepository settingRepo = mock(AppSettingRepository.class);
+        GmailOAuthService oauth = new GmailOAuthService();
+        ReflectionTestUtils.setField(oauth, "appSettingRepository", settingRepo);
+        ReflectionTestUtils.setField(oauth, "mailEnabled", true);
+        ReflectionTestUtils.setField(oauth, "clientId", "client-id.apps.googleusercontent.com");
+        ReflectionTestUtils.setField(oauth, "clientSecret", "client-secret-value");
+        ReflectionTestUtils.setField(oauth, "senderEmail", "sender@gmail.com");
+        ReflectionTestUtils.setField(oauth, "configuredRefreshToken", "");
+        ReflectionTestUtils.setField(oauth, "encryptionSeedSecret", "TestOnlyStrongJwtSecretKeyForFleetOps2026With64CharsMinimumLength!");
+
+        String encrypted = oauth.encryptSecret("1//neon-db-refresh-token");
+        when(settingRepo.findById("gmail_oauth_refresh_token_enc")).thenReturn(Optional.of(
+                AppSetting.builder().key("gmail_oauth_refresh_token_enc").value(encrypted).build()
+        ));
+
+        assertTrue(oauth.isReady());
+        assertEquals("1//neon-db-refresh-token", oauth.resolveRefreshToken());
+        GmailOAuthService.GmailOAuthStatus status = oauth.getStatus();
+        assertTrue(status.isConfigured());
+        assertTrue(status.isRefreshTokenAvailable());
+        assertEquals("DATABASE", status.getRefreshTokenSource());
+        assertEquals("CONNECTED", status.getAuthorizationStatus());
+
+        // Decryption failure must fail safely without leaking secret material and report TOKEN_DECRYPTION_FAILED
+        when(settingRepo.findById("gmail_oauth_refresh_token_enc")).thenReturn(Optional.of(
+                AppSetting.builder().key("gmail_oauth_refresh_token_enc").value("corrupted-ciphertext").build()
+        ));
+        assertFalse(oauth.isReady());
+        GmailOAuthService.GmailOAuthStatus brokenStatus = oauth.getStatus();
+        assertEquals("TOKEN_DECRYPTION_FAILED", brokenStatus.getAuthorizationStatus());
+        assertNotNull(brokenStatus.getLastError());
+        assertFalse(brokenStatus.getLastError().contains("client-secret-value"));
+    }
 }
