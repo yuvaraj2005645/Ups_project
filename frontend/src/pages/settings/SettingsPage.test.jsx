@@ -202,4 +202,51 @@ describe("SettingsPage", () => {
       expect.stringContaining("admin@fleetops.com")
     );
   });
+
+  it("displays specific diagnostic badges for token decryption failure and expired/revoked refresh token", async () => {
+    settingsMocks.get.mockResolvedValue({ companyName: "FleetOps India" });
+    settingsMocks.getGmailOAuthStatus.mockResolvedValue({
+      enabled: true,
+      configured: false,
+      hasClientId: true,
+      hasClientSecret: true,
+      hasRefreshToken: true,
+      refreshTokenSource: "DATABASE",
+      authorizationStatus: "REAUTHORIZATION_REQUIRED",
+      senderEmail: "sender@gmail.com",
+      lastError: "Google OAuth2 refresh token is expired or revoked (invalid_grant).",
+    });
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.add(root);
+
+    await act(async () => {
+      root.render(<SettingsPage />);
+    });
+
+    expect(container.textContent).toContain("Re-authorization Required");
+
+    settingsMocks.getGmailOAuthStatus.mockResolvedValue({
+      enabled: true,
+      configured: false,
+      hasClientId: true,
+      hasClientSecret: true,
+      hasRefreshToken: false,
+      refreshTokenSource: "NONE",
+      authorizationStatus: "TOKEN_DECRYPTION_FAILED",
+      senderEmail: "sender@gmail.com",
+      lastError: "Stored refresh token decryption failed.",
+    });
+
+    const refreshBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Refresh")
+    );
+    await act(async () => {
+      refreshBtn.click();
+    });
+
+    expect(container.textContent).toContain("Token Decryption Failed");
+  });
 });

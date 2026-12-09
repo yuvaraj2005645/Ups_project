@@ -95,6 +95,8 @@ public class GmailOAuthService {
 
     private volatile UserCredentials cachedCredentials;
     private volatile String cachedRefreshTokenFingerprint;
+    private volatile String lastLoggedDecryptedFingerprint;
+    private volatile boolean refreshTokenInvalidated;
     private volatile String lastError;
     private volatile String lastDecryptionError;
     private volatile String lastMessageId;
@@ -175,7 +177,8 @@ public class GmailOAuthService {
         return mailEnabled
                 && isOAuthClientConfigured()
                 && isSenderConfigured()
-                && !resolveRefreshToken().isBlank();
+                && !resolveRefreshToken().isBlank()
+                && !refreshTokenInvalidated;
     }
 
     public boolean isOAuthClientConfigured() {
@@ -322,6 +325,7 @@ public class GmailOAuthService {
                         .setAccessToken(new AccessToken(accessToken, java.util.Date.from(Instant.now().plusSeconds(Math.max(60L, expiresIn)))))
                         .build();
                 this.cachedRefreshTokenFingerprint = sha256Hex(refreshToken);
+                this.refreshTokenInvalidated = false;
                 this.lastError = null;
                 this.lastDecryptionError = null;
             }
@@ -372,9 +376,20 @@ public class GmailOAuthService {
                         .setRefreshToken(refreshToken)
                         .build();
                 cachedRefreshTokenFingerprint = fingerprint;
+                this.refreshTokenInvalidated = false;
             }
-            cachedCredentials.refreshIfExpired();
-            return cachedCredentials;
+            boolean needsRefresh = needsAccessTokenRefresh(cachedCredentials);
+            try {
+                cachedCredentials.refreshIfExpired();
+                this.refreshTokenInvalidated = false;
+                if (needsRefresh) {
+                    log.info("[FleetOps Gmail OAuth] OAuth2 access token generated/refreshed successfully.");
+                }
+                return cachedCredentials;
+            } catch (IOException ex) {
+                handleAccessTokenRefreshFailure(ex);
+                throw ex;
+            }
         }
     }
 
@@ -391,16 +406,54 @@ public class GmailOAuthService {
                         .setRefreshToken(refreshToken)
                         .build();
                 cachedRefreshTokenFingerprint = sha256Hex(refreshToken);
+                this.refreshTokenInvalidated = false;
             }
-            cachedCredentials.refresh();
-            return cachedCredentials;
+            try {
+                cachedCredentials.refresh();
+                this.refreshTokenInvalidated = false;
+                log.info("[FleetOps Gmail OAuth] OAuth2 access token force-refreshed successfully.");
+                return cachedCredentials;
+            } catch (IOException ex) {
+                handleAccessTokenRefreshFailure(ex);
+                throw ex;
+            }
         }
+    }
+
+    private boolean needsAccessTokenRefresh(UserCredentials credentials) {
+        if (credentials == null || credentials.getAccessToken() == null
+                || credentials.getAccessToken().getExpirationTime() == null) {
+            return true;
+        }
+        return credentials.getAccessToken().getExpirationTime().toInstant()
+                .isBefore(Instant.now().plusSeconds(300));
+    }
+
+    private void handleAccessTokenRefreshFailure(IOException ex) {
+        String sanitized = sanitize(ex.getMessage());
+        if (isInvalidGrantError(ex)) {
+            this.refreshTokenInvalidated = true;
+            this.cachedCredentials = null;
+            this.cachedRefreshTokenFingerprint = null;
+            this.lastError = "Google OAuth2 refresh token is expired or revoked (invalid_grant). Re-authorize Gmail in Admin Settings.";
+            log.error("[FleetOps Gmail OAuth] Access-token generation failed because refresh token was rejected (invalid_grant): {}", sanitized);
+        } else {
+            this.lastError = "OAuth2 access-token generation failed (" + sanitized + ").";
+            log.error("[FleetOps Gmail OAuth] Access-token generation failed: {}", sanitized);
+        }
+    }
+
+    private boolean isInvalidGrantError(IOException ex) {
+        String msg = ex != null && ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
+        return msg.contains("invalid_grant") || msg.contains("expired or revoked") || msg.contains("token has been revoked");
     }
 
     public void revokeStoredToken(String adminEmail) {
         synchronized (credentialLock) {
             cachedCredentials = null;
             cachedRefreshTokenFingerprint = null;
+            lastLoggedDecryptedFingerprint = null;
+            refreshTokenInvalidated = false;
             lastDecryptionError = null;
         }
         if (appSettingRepository != null) {
@@ -415,6 +468,7 @@ public class GmailOAuthService {
     }
 
     public void recordSuccess(String messageId) {
+        this.refreshTokenInvalidated = false;
         this.lastError = null;
         this.lastMessageId = messageId;
         this.lastSuccessAt = Instant.now();
@@ -429,7 +483,8 @@ public class GmailOAuthService {
         boolean oauthClientConfigured = isOAuthClientConfigured();
         boolean senderConfigured = isSenderConfigured();
         boolean refreshTokenAvailable = !"NONE".equals(source);
-        boolean configured = mailEnabled && oauthClientConfigured && senderConfigured && refreshTokenAvailable;
+        boolean tokenInvalidated = refreshTokenAvailable && refreshTokenInvalidated;
+        boolean configured = mailEnabled && oauthClientConfigured && senderConfigured && refreshTokenAvailable && !tokenInvalidated;
 
         List<String> missing = new ArrayList<>();
         if (!mailEnabled) {
@@ -450,6 +505,8 @@ public class GmailOAuthService {
             } else {
                 missing.add("REFRESH_TOKEN (authorize via Admin Settings or set GOOGLE_REFRESH_TOKEN)");
             }
+        } else if (tokenInvalidated) {
+            missing.add("VALID_REFRESH_TOKEN (stored token expired or revoked; re-authorize Gmail via Admin Settings)");
         }
 
         String authStatus;
@@ -463,6 +520,8 @@ public class GmailOAuthService {
             authStatus = (lastDecryptionError != null && !lastDecryptionError.isBlank())
                     ? "TOKEN_DECRYPTION_FAILED"
                     : "AUTHORIZATION_REQUIRED";
+        } else if (tokenInvalidated) {
+            authStatus = "REAUTHORIZATION_REQUIRED";
         } else {
             authStatus = "CONNECTED";
         }
@@ -526,7 +585,13 @@ public class GmailOAuthService {
                 String decrypted = decryptSecret(saved.get().getValue().trim());
                 if (!decrypted.isBlank()) {
                     this.lastDecryptionError = null;
-                    return decrypted.trim();
+                    String trimmed = decrypted.trim();
+                    String fp = sha256Hex(trimmed);
+                    if (!fp.equals(lastLoggedDecryptedFingerprint)) {
+                        lastLoggedDecryptedFingerprint = fp;
+                        log.info("[FleetOps Gmail OAuth] Persisted Gmail OAuth2 refresh token decrypted successfully from app_settings.");
+                    }
+                    return trimmed;
                 }
             } catch (Exception ex) {
                 String sanitized = sanitize(ex.getMessage());
@@ -567,7 +632,7 @@ public class GmailOAuthService {
         appSettingRepository.save(AppSetting.builder()
                 .key(SETTING_REFRESH_TOKEN_ENC)
                 .value(encrypted)
-                .updatedBy(updatedBy != null ? updatedBy : "admin")
+                .updatedBy(truncate(updatedBy != null ? updatedBy : "admin", 100))
                 .updatedAt(OffsetDateTime.now())
                 .build());
     }
@@ -585,12 +650,20 @@ public class GmailOAuthService {
             appSettingRepository.save(AppSetting.builder()
                     .key(SETTING_PENDING_STATE)
                     .value(json)
-                    .updatedBy(pending.adminEmail())
+                    .updatedBy(truncate(pending.adminEmail(), 100))
                     .updatedAt(OffsetDateTime.now())
                     .build());
         } catch (Exception ex) {
             log.debug("[FleetOps Gmail OAuth] Could not persist pending OAuth state to DB: {}", ex.getMessage());
         }
+    }
+
+    private static String truncate(String val, int maxLen) {
+        if (val == null || val.isBlank()) {
+            return "admin";
+        }
+        String clean = val.trim();
+        return clean.length() > maxLen ? clean.substring(0, maxLen) : clean;
     }
 
     private PendingState consumeAndVerifyState(String rawState) {

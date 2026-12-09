@@ -67,6 +67,10 @@ export const ForgotPasswordPage = () => {
       setErrorMsg("Please enter your registered email address.");
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMsg("Please provide a valid email address.");
+      return;
+    }
 
     setIsLoading(true);
     try {

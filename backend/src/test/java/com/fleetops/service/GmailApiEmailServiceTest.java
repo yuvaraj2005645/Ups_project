@@ -356,4 +356,100 @@ class GmailApiEmailServiceTest {
         assertNotNull(brokenStatus.getLastError());
         assertFalse(brokenStatus.getLastError().contains("client-secret-value"));
     }
+
+    @Test
+    @DisplayName("Stored refresh token survives simulated Render restart and invalid_grant is recoverable via reauthorization")
+    @SuppressWarnings("unchecked")
+    void restartPersistenceAndExpiredRefreshTokenRecovery() throws Exception {
+        AppSettingRepository settingRepo = mock(AppSettingRepository.class);
+        Map<String, AppSetting> dbStore = new HashMap<>();
+        when(settingRepo.save(any(AppSetting.class))).thenAnswer(inv -> {
+            AppSetting s = inv.getArgument(0);
+            dbStore.put(s.getKey(), s);
+            return s;
+        });
+        when(settingRepo.findById(anyString())).thenAnswer(inv -> Optional.ofNullable(dbStore.get(inv.getArgument(0))));
+
+        GmailOAuthService instance1 = new GmailOAuthService();
+        ReflectionTestUtils.setField(instance1, "appSettingRepository", settingRepo);
+        ReflectionTestUtils.setField(instance1, "mailEnabled", true);
+        ReflectionTestUtils.setField(instance1, "clientId", "client-id.apps.googleusercontent.com");
+        ReflectionTestUtils.setField(instance1, "clientSecret", "client-secret-value");
+        ReflectionTestUtils.setField(instance1, "redirectUri", "https://fleetops-backend-q27d.onrender.com/api/admin/email/oauth/callback");
+        ReflectionTestUtils.setField(instance1, "senderEmail", "sender@gmail.com");
+        ReflectionTestUtils.setField(instance1, "encryptionSeedSecret", "StableProductionJwtSecretForRestartTest64CharsMinimumLength123456!");
+
+        dbStore.put("gmail_oauth_refresh_token_enc", AppSetting.builder()
+                .key("gmail_oauth_refresh_token_enc")
+                .value(instance1.encryptSecret("1//persisted-across-restart"))
+                .build());
+
+        // Simulate Render container restart: fresh GmailOAuthService bean reading from Neon app_settings
+        GmailOAuthService restarted = new GmailOAuthService();
+        ReflectionTestUtils.setField(restarted, "appSettingRepository", settingRepo);
+        ReflectionTestUtils.setField(restarted, "mailEnabled", true);
+        ReflectionTestUtils.setField(restarted, "clientId", "client-id.apps.googleusercontent.com");
+        ReflectionTestUtils.setField(restarted, "clientSecret", "client-secret-value");
+        ReflectionTestUtils.setField(restarted, "redirectUri", "https://fleetops-backend-q27d.onrender.com/api/admin/email/oauth/callback");
+        ReflectionTestUtils.setField(restarted, "senderEmail", "sender@gmail.com");
+        ReflectionTestUtils.setField(restarted, "encryptionSeedSecret", "StableProductionJwtSecretForRestartTest64CharsMinimumLength123456!");
+
+        assertTrue(restarted.isReady());
+        assertEquals("1//persisted-across-restart", restarted.resolveRefreshToken());
+        assertEquals("DATABASE", restarted.getStatus().getRefreshTokenSource());
+        assertEquals("CONNECTED", restarted.getStatus().getAuthorizationStatus());
+
+        // Simulate expired/revoked refresh token (invalid_grant) during access-token generation
+        ReflectionTestUtils.invokeMethod(restarted, "handleAccessTokenRefreshFailure",
+                new java.io.IOException("400 Bad Request: invalid_grant (Token has been expired or revoked.)"));
+        assertFalse(restarted.isReady());
+        assertEquals("REAUTHORIZATION_REQUIRED", restarted.getStatus().getAuthorizationStatus());
+        assertTrue(restarted.getStatus().getLastError().contains("invalid_grant"));
+
+        // Re-authorizing via OAuth callback recovers cleanly
+        GmailOAuthService.OAuthAuthorizationInit init = restarted.createAuthorizationUrl("admin@fleetops.com");
+        String state = Arrays.stream(URI.create(init.getAuthorizationUrl()).getQuery().split("&"))
+                .filter(p -> p.startsWith("state="))
+                .map(p -> p.substring(6))
+                .findFirst()
+                .orElseThrow();
+
+        HttpClient mockHttp = mock(HttpClient.class);
+        HttpResponse<String> mockResp = mock(HttpResponse.class);
+        when(mockResp.statusCode()).thenReturn(200);
+        when(mockResp.body()).thenReturn("""
+                {
+                  "access_token": "ya29.recovered-token",
+                  "expires_in": 3599,
+                  "refresh_token": "1//new-valid-refresh-token",
+                  "scope": "https://www.googleapis.com/auth/gmail.send",
+                  "token_type": "Bearer"
+                }
+                """);
+        when(mockHttp.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(mockResp);
+        restarted.setHttpClientForTesting(mockHttp);
+
+        GmailOAuthService.OAuthCallbackResult res = restarted.handleAuthorizationCallback("auth-code", state, null);
+        assertTrue(res.isAuthorized());
+        assertTrue(restarted.isReady());
+        assertEquals("CONNECTED", restarted.getStatus().getAuthorizationStatus());
+        assertEquals("1//new-valid-refresh-token", restarted.resolveRefreshToken());
+    }
+
+    @Test
+    @DisplayName("Invalid recipient email fails validation before invoking Gmail API")
+    void invalidRecipientEmailFailsCleanly() {
+        GmailOAuthService oauth = createReadyOAuthService();
+        GmailApiEmailService service = new GmailApiEmailService(oauth);
+        AtomicInteger calls = new AtomicInteger(0);
+        service.setMessageSenderForTesting((creds, msg) -> {
+            calls.incrementAndGet();
+            return new Message().setId("should-not-send");
+        });
+
+        EmailTemplateService.RenderedEmail rendered = new EmailTemplateService.RenderedEmail("Subj", "<p>Hi</p>", "Hi");
+        assertThrows(IllegalArgumentException.class, () -> service.sendEmail("not-an-email", "FleetOps", rendered));
+        assertThrows(IllegalArgumentException.class, () -> service.sendEmail("   ", "FleetOps", rendered));
+        assertEquals(0, calls.get());
+    }
 }

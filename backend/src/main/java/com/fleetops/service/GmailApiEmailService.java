@@ -130,6 +130,7 @@ public class GmailApiEmailService {
                 }
                 String safeErr = "Gmail API rejected delivery with HTTP " + status + " (" + reason + ")";
                 gmailOAuthService.recordFailure(safeErr);
+                log.error("[FleetOps Gmail API] {} (recipientDomain={}).", safeErr, extractDomain(cleanRecipient));
                 throw new IllegalStateException(safeErr, gex);
             } catch (HttpResponseException hex) {
                 int status = hex.getStatusCode();
@@ -148,6 +149,7 @@ public class GmailApiEmailService {
                 }
                 String safeErr = "Gmail API HTTP " + status + " error";
                 gmailOAuthService.recordFailure(safeErr);
+                log.error("[FleetOps Gmail API] {} (recipientDomain={}).", safeErr, extractDomain(cleanRecipient));
                 throw new IllegalStateException(safeErr, hex);
             } catch (IOException ioEx) {
                 boolean transientNetwork = isTransientNetworkError(ioEx);
@@ -161,6 +163,7 @@ public class GmailApiEmailService {
                 String safeErr = "Gmail API network/auth failure (" + ioEx.getClass().getSimpleName() + ": "
                         + sanitizeErrorMessage(ioEx.getMessage()) + ")";
                 gmailOAuthService.recordFailure(safeErr);
+                log.error("[FleetOps Gmail API] {} (recipientDomain={}).", safeErr, extractDomain(cleanRecipient));
                 throw new IllegalStateException(safeErr, ioEx);
             }
         }
@@ -255,17 +258,21 @@ public class GmailApiEmailService {
 
     private String validateRecipient(String toEmail) {
         if (toEmail == null || toEmail.isBlank()) {
+            log.warn("[FleetOps Gmail API] Recipient email validation failed: blank address.");
             throw new IllegalArgumentException("Recipient email address is required.");
         }
         String trimmed = toEmail.trim();
         try {
             InternetAddress[] parsed = InternetAddress.parse(trimmed, true);
             if (parsed.length != 1) {
+                log.warn("[FleetOps Gmail API] Recipient email validation failed: multiple or empty addresses.");
                 throw new IllegalArgumentException("Invalid recipient email address.");
             }
             parsed[0].validate();
             return parsed[0].getAddress();
         } catch (AddressException ex) {
+            log.warn("[FleetOps Gmail API] Recipient email validation failed (domain={}, reason={}).",
+                    extractDomain(trimmed), sanitizeErrorMessage(ex.getMessage()));
             throw new IllegalArgumentException("Invalid recipient email address.", ex);
         }
     }

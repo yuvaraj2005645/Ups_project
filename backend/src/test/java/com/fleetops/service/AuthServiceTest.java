@@ -264,6 +264,7 @@ public class AuthServiceTest {
     @Test
     @DisplayName("Send OTP should prevent account enumeration by returning generic response for unknown email")
     void sendOtpUnknownEmailDoesNotExposeExistence() {
+        when(emailService.isConfigured()).thenReturn(true);
         when(userRepository.findByEmailIgnoreCase("unknown@domain.com")).thenReturn(Optional.empty());
 
         String message = authService.sendOtp("unknown@domain.com");
@@ -274,8 +275,34 @@ public class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("Send OTP when Gmail API is unconfigured fails uniformly for both unknown and registered emails")
+    void sendOtpWhenEmailUnconfiguredDoesNotRevealWhetherEmailExists() {
+        when(emailService.isConfigured()).thenReturn(false);
+
+        BusinessRuleException unknownEx = assertThrows(BusinessRuleException.class,
+                () -> authService.sendOtp("unknown@domain.com"));
+        BusinessRuleException registeredEx = assertThrows(BusinessRuleException.class,
+                () -> authService.sendOtp("test@fleetops.com"));
+
+        assertEquals(unknownEx.getMessage(), registeredEx.getMessage());
+        assertEquals("Unable to send the verification email right now. Please try again later.", unknownEx.getMessage());
+        verify(userRepository, never()).findByEmailIgnoreCase(any());
+        verify(emailService, never()).sendOtpEmail(any(), any());
+    }
+
+    @Test
+    @DisplayName("Send OTP rejects invalid email syntax cleanly")
+    void sendOtpInvalidEmailFormatThrowsError() {
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                () -> authService.sendOtp("invalid@"));
+        assertEquals("Please provide a valid email address.", ex.getMessage());
+        verify(emailService, never()).sendOtpEmail(any(), any());
+    }
+
+    @Test
     @DisplayName("Send OTP: Enforce 60-second rate limiting cooldown")
     void sendOtpRateLimiting() {
+        when(emailService.isConfigured()).thenReturn(true);
         when(userRepository.findByEmailIgnoreCase("test@fleetops.com")).thenReturn(Optional.of(activeUser));
 
         PasswordResetVerification recent = PasswordResetVerification.builder()
@@ -294,6 +321,7 @@ public class AuthServiceTest {
     @Test
     @DisplayName("Send OTP: When SMTP fails, display appropriate error message and do not pretend it succeeded")
     void sendOtpSmtpFailureThrowsError() {
+        when(emailService.isConfigured()).thenReturn(true);
         when(userRepository.findByEmailIgnoreCase("test@fleetops.com")).thenReturn(Optional.of(activeUser));
         when(verificationRepository.findTopByEmailIgnoreCaseAndUsedFalseOrderByCreatedAtDesc("test@fleetops.com"))
                 .thenReturn(Optional.empty());
@@ -309,6 +337,7 @@ public class AuthServiceTest {
     @Test
     @DisplayName("Send OTP for existing email generates secure OTP, sends email, and stores hashed OTP")
     void sendOtpSuccess() {
+        when(emailService.isConfigured()).thenReturn(true);
         when(userRepository.findByEmailIgnoreCase("test@fleetops.com")).thenReturn(Optional.of(activeUser));
         when(verificationRepository.findTopByEmailIgnoreCaseAndUsedFalseOrderByCreatedAtDesc("test@fleetops.com"))
                 .thenReturn(Optional.empty());

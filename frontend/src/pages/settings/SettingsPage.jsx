@@ -241,6 +241,22 @@ export const SettingsPage = () => {
         </span>
       );
     }
+    if (gmailStatus.authorizationStatus === "TOKEN_DECRYPTION_FAILED") {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Token Decryption Failed
+        </span>
+      );
+    }
+    if (gmailStatus.authorizationStatus === "REAUTHORIZATION_REQUIRED") {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Re-authorization Required
+        </span>
+      );
+    }
     if (gmailStatus.hasClientId && gmailStatus.hasClientSecret && !gmailStatus.hasRefreshToken) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">

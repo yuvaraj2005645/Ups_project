@@ -275,11 +275,18 @@ public class AuthService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String sendOtp(String email) {
-        if (email == null || email.isBlank() || !email.contains("@")) {
+        String normalizedEmail = email != null ? email.trim().toLowerCase() : "";
+        if (normalizedEmail.isBlank() || !normalizedEmail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            log.warn("[FleetOps Auth] Forgot-password OTP requested with invalid email format.");
             throw new BusinessRuleException("Please provide a valid email address.");
         }
 
-        String normalizedEmail = email.trim().toLowerCase();
+        if (!emailService.isConfigured()) {
+            log.error("[FleetOps Email Service] Gmail API OAuth2 delivery is disabled or not configured ({}).",
+                    emailService.describeConfigurationIssue());
+            throw new BusinessRuleException("Unable to send the verification email right now. Please try again later.");
+        }
+
         Optional<User> userOpt = userRepository.findByEmailIgnoreCase(normalizedEmail);
 
         // Account enumeration prevention: return identical message if email not found

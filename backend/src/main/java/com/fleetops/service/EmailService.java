@@ -52,12 +52,10 @@ public class EmailService {
     }
 
     public boolean isConfigured() {
-        return gmailApiEmailService != null
-                && gmailApiEmailService.isConfigured()
-                && (gmailOAuthService == null || gmailOAuthService.isReady());
+        return gmailApiEmailService != null && gmailApiEmailService.isConfigured();
     }
 
-    private String describeConfigurationIssue() {
+    public String describeConfigurationIssue() {
         if (gmailOAuthService != null) {
             return gmailOAuthService.describeConfigurationIssue();
         }
