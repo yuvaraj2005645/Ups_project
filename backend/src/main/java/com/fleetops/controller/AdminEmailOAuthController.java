@@ -6,6 +6,7 @@ import com.fleetops.service.EmailTemplateService;
 import com.fleetops.service.GmailApiEmailService;
 import com.fleetops.service.GmailOAuthService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +30,9 @@ public class AdminEmailOAuthController {
     private final GmailOAuthService gmailOAuthService;
     private final GmailApiEmailService gmailApiEmailService;
     private final EmailTemplateService emailTemplateService;
+
+    @Value("${fleetops.app.base-url:}")
+    private String frontendBaseUrl = "";
 
     @GetMapping("/status")
     @PreAuthorize("hasRole('ADMIN')")
@@ -56,9 +60,16 @@ public class AdminEmailOAuthController {
             @RequestParam(required = false) String state,
             @RequestParam(required = false) String error
     ) {
+        String returnUrl = resolveSettingsReturnUrl();
+        String origin = resolveFrontendOrigin(returnUrl);
+        String returnLinkHtml = returnUrl != null
+                ? "<div style=\"margin-top:20px;\"><a href=\"%s\" style=\"display:inline-block;padding:10px 16px;background:#2563EB;color:#FFFFFF;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;\">Return to FleetOps Settings</a></div>"
+                        .formatted(escapeHtml(returnUrl))
+                : "";
         try {
             GmailOAuthService.OAuthCallbackResult result =
                     gmailOAuthService.handleAuthorizationCallback(code, state, error);
+            String notifyScript = buildOpenerNotifyScript(origin, true, result.getMessage());
             String body = """
                     <!DOCTYPE html>
                     <html lang="en">
@@ -68,12 +79,15 @@ public class AdminEmailOAuthController {
                         <h1 style="margin:0 0 12px 0;font-size:20px;color:#059669;">Gmail API Authorized</h1>
                         <p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;">%s</p>
                         <p style="margin:0;font-size:13px;color:#475569;">Sender: <strong>%s</strong></p>
+                        %s
                       </div>
+                      %s
                     </body>
                     </html>
-                    """.formatted(escapeHtml(result.getMessage()), escapeHtml(result.getSenderEmail()));
+                    """.formatted(escapeHtml(result.getMessage()), escapeHtml(result.getSenderEmail()), returnLinkHtml, notifyScript);
             return ResponseEntity.ok(body);
         } catch (BusinessRuleException ex) {
+            String notifyScript = buildOpenerNotifyScript(origin, false, ex.getMessage());
             String body = """
                     <!DOCTYPE html>
                     <html lang="en">
@@ -82,10 +96,12 @@ public class AdminEmailOAuthController {
                       <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #FECDD3;border-radius:16px;padding:32px;">
                         <h1 style="margin:0 0 12px 0;font-size:20px;color:#BE123C;">Gmail Authorization Failed</h1>
                         <p style="margin:0;font-size:14px;line-height:1.6;">%s</p>
+                        %s
                       </div>
+                      %s
                     </body>
                     </html>
-                    """.formatted(escapeHtml(ex.getMessage()));
+                    """.formatted(escapeHtml(ex.getMessage()), returnLinkHtml, notifyScript);
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
         }
     }
@@ -127,6 +143,59 @@ public class AdminEmailOAuthController {
         } catch (Exception ex) {
             throw new BusinessRuleException("Gmail API test email failed: " + ex.getMessage());
         }
+    }
+
+    private String resolveSettingsReturnUrl() {
+        if (frontendBaseUrl == null || frontendBaseUrl.isBlank()) {
+            return null;
+        }
+        String clean = frontendBaseUrl.trim().replaceAll("/+$", "");
+        if (!clean.startsWith("https://") && !clean.startsWith("http://")) {
+            return null;
+        }
+        return clean + "/settings";
+    }
+
+    private String resolveFrontendOrigin(String url) {
+        if (url == null) {
+            return null;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            if (uri.getScheme() != null && uri.getHost() != null) {
+                return uri.getPort() > 0
+                        ? uri.getScheme() + "://" + uri.getHost() + ":" + uri.getPort()
+                        : uri.getScheme() + "://" + uri.getHost();
+            }
+        } catch (Exception ignored) {
+            // Invalid frontendBaseUrl ignored safely
+        }
+        return null;
+    }
+
+    private String buildOpenerNotifyScript(String origin, boolean authorized, String message) {
+        if (origin == null) {
+            return "";
+        }
+        String safeOrigin = origin.replace("\\", "\\\\").replace("\"", "\\\"");
+        String safeMessage = (message != null ? message : "")
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("<", "\\u003c")
+                .replace(">", "\\u003e");
+        return """
+                <script>
+                  try {
+                    if (window.opener && !window.opener.closed) {
+                      window.opener.postMessage({
+                        type: "FLEETOPS_GMAIL_OAUTH_RESULT",
+                        authorized: %s,
+                        message: "%s"
+                      }, "%s");
+                    }
+                  } catch (e) {}
+                </script>
+                """.formatted(authorized ? "true" : "false", safeMessage, safeOrigin);
     }
 
     private String escapeHtml(String s) {

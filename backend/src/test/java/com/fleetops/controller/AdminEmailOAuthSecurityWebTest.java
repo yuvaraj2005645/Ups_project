@@ -41,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @TestPropertySource(properties = {
         "fleetops.jwt.secret=TestOnlyStrongSecretKeyForFleetOpsIntegrationSuite2026With64CharsMinimum!",
-        "fleetops.jwt.expiration=3600000"
+        "fleetops.jwt.expiration=3600000",
+        "fleetops.app.base-url=https://fleetops-frontend-nine.vercel.app"
 })
 class AdminEmailOAuthSecurityWebTest {
 
@@ -114,6 +115,8 @@ class AdminEmailOAuthSecurityWebTest {
                         .param("code", "good-code")
                         .param("state", "valid-state"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Gmail API Authorized")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Gmail API Authorized")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("https://fleetops-frontend-nine.vercel.app/settings")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("FLEETOPS_GMAIL_OAUTH_RESULT")));
     }
 }

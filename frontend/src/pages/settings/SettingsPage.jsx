@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
-import { Save, Bell, Map, Globe } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Save, Bell, Map, Globe, Mail, CheckCircle2, AlertTriangle, RefreshCw, Send, ShieldCheck, ExternalLink, Trash2 } from "lucide-react";
 import { useToast } from "../../components/Toast";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { settingsService } from "../../services/settingsService";
+import { extractApiErrorMessage } from "../../services/api";
+import { API_BASE_URL } from "../../config/apiBase";
 
 const DEFAULT_SETTINGS = {
   companyName: "FleetOps Logistics Enterprise",
@@ -18,17 +20,60 @@ const DEFAULT_SETTINGS = {
   defaultMapZoom: 11
 };
 
+const getAllowedBackendOrigin = () => {
+  try {
+    return new URL(API_BASE_URL, window.location.origin).origin;
+  } catch {
+    return null;
+  }
+};
+
 export const SettingsPage = () => {
   const { success, error } = useToast();
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
+  const [gmailStatus, setGmailStatus] = useState(null);
+  const [gmailLoading, setGmailLoading] = useState(true);
+  const [gmailError, setGmailError] = useState("");
+  const [gmailFeedback, setGmailFeedback] = useState(null);
+  const [isAuthorizingGmail, setIsAuthorizingGmail] = useState(false);
+  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
+  const [isRevokingGmail, setIsRevokingGmail] = useState(false);
+  const [testEmailRecipient, setTestEmailRecipient] = useState("");
+  const popupWatchRef = useRef(null);
+
+  const loadGmailStatus = useCallback(async ({ silent = false } = {}) => {
+    if (typeof settingsService.getGmailOAuthStatus !== "function") {
+      setGmailLoading(false);
+      return null;
+    }
+    if (!silent) {
+      setGmailLoading(true);
+    }
+    try {
+      const statusData = await settingsService.getGmailOAuthStatus();
+      setGmailStatus(statusData || null);
+      setGmailError("");
+      return statusData;
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, "Could not load Gmail API OAuth status.");
+      setGmailError(msg);
+      return null;
+    } finally {
+      setGmailLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
-    const loadSettings = async () => {
+    const loadAll = async () => {
       try {
-        const data = await settingsService.get();
+        const [data] = await Promise.all([
+          settingsService.get(),
+          loadGmailStatus()
+        ]);
         if (active && data) {
           setSettings({ ...DEFAULT_SETTINGS, ...data });
         }
@@ -40,11 +85,177 @@ export const SettingsPage = () => {
         if (active) setLoading(false);
       }
     };
-    loadSettings();
+    loadAll();
     return () => {
       active = false;
+      if (popupWatchRef.current) {
+        clearInterval(popupWatchRef.current);
+        popupWatchRef.current = null;
+      }
     };
-  }, [error]);
+  }, [error, loadGmailStatus]);
+
+  useEffect(() => {
+    const allowedOrigin = getAllowedBackendOrigin();
+    const handleOAuthMessage = async (event) => {
+      if (!event?.data || event.data.type !== "FLEETOPS_GMAIL_OAUTH_RESULT") {
+        return;
+      }
+      if (allowedOrigin && event.origin !== allowedOrigin) {
+        return;
+      }
+      if (popupWatchRef.current) {
+        clearInterval(popupWatchRef.current);
+        popupWatchRef.current = null;
+      }
+      await loadGmailStatus({ silent: true });
+      if (event.data.authorized) {
+        const msg = event.data.message || "Gmail API OAuth2 authorization succeeded. Encrypted refresh token saved.";
+        setGmailFeedback({ type: "success", message: msg });
+        success("Gmail Authorized", msg);
+      } else {
+        const msg = event.data.message || "Gmail OAuth authorization did not complete.";
+        setGmailFeedback({ type: "error", message: msg });
+        error("Gmail Authorization Failed", msg);
+      }
+    };
+
+    window.addEventListener("message", handleOAuthMessage);
+    return () => window.removeEventListener("message", handleOAuthMessage);
+  }, [loadGmailStatus, success, error]);
+
+  const handleAuthorizeGmail = async () => {
+    setIsAuthorizingGmail(true);
+    setGmailFeedback(null);
+    setGmailError("");
+    try {
+      const init = await settingsService.authorizeGmailOAuth();
+      const authUrl = init?.authorizationUrl;
+      if (!authUrl) {
+        throw new Error("Backend did not return a Google OAuth authorization URL.");
+      }
+
+      const popup = window.open(
+        authUrl,
+        "fleetops-gmail-oauth",
+        "width=560,height=680,noopener=no,resizable=yes,scrollbars=yes"
+      );
+
+      if (!popup) {
+        window.location.assign(authUrl);
+        return;
+      }
+
+      setGmailFeedback({
+        type: "info",
+        message: "Complete Google sign-in and consent in the opened window. Status will refresh automatically when finished."
+      });
+
+      if (popupWatchRef.current) {
+        clearInterval(popupWatchRef.current);
+      }
+      popupWatchRef.current = setInterval(() => {
+        if (popup.closed) {
+          clearInterval(popupWatchRef.current);
+          popupWatchRef.current = null;
+          loadGmailStatus({ silent: true });
+        }
+      }, 1000);
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, "Unable to initiate Gmail OAuth authorization.");
+      setGmailFeedback({ type: "error", message: msg });
+      error("Authorization Failed", msg);
+    } finally {
+      setIsAuthorizingGmail(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    setIsSendingTestEmail(true);
+    setGmailFeedback(null);
+    try {
+      const res = await settingsService.sendGmailTestEmail(testEmailRecipient);
+      const data = res?.data || {};
+      const recipientText = data.recipient || testEmailRecipient.trim() || gmailStatus?.senderEmail || "configured sender";
+      const messageIdText = data.messageId ? ` (Message ID: ${data.messageId})` : "";
+      const msg = `Test email accepted by Gmail API for ${recipientText}${messageIdText}.`;
+      setGmailFeedback({ type: "success", message: msg });
+      success("Test Email Sent", msg);
+      await loadGmailStatus({ silent: true });
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, "Failed to send Gmail API test email.");
+      setGmailFeedback({ type: "error", message: msg });
+      error("Test Email Failed", msg);
+      await loadGmailStatus({ silent: true });
+    } finally {
+      setIsSendingTestEmail(false);
+    }
+  };
+
+  const handleRevokeGmail = async () => {
+    setIsRevokingGmail(true);
+    setGmailFeedback(null);
+    try {
+      const updated = await settingsService.revokeGmailOAuth();
+      setGmailStatus(updated || null);
+      const msg = "Stored Gmail OAuth refresh token removed from database.";
+      setGmailFeedback({ type: "info", message: msg });
+      success("Token Revoked", msg);
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, "Could not revoke stored Gmail OAuth token.");
+      setGmailFeedback({ type: "error", message: msg });
+      error("Revoke Failed", msg);
+    } finally {
+      setIsRevokingGmail(false);
+    }
+  };
+
+  const renderGmailStatusBadge = () => {
+    if (gmailLoading) {
+      return (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+          Checking status...
+        </span>
+      );
+    }
+    if (!gmailStatus) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Status Unavailable
+        </span>
+      );
+    }
+    if (!gmailStatus.enabled) {
+      return (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+          Disabled
+        </span>
+      );
+    }
+    if (gmailStatus.configured) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Connected
+        </span>
+      );
+    }
+    if (gmailStatus.hasClientId && gmailStatus.hasClientSecret && !gmailStatus.hasRefreshToken) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Authorization Required
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+        <AlertTriangle className="w-3.5 h-3.5" />
+        Server Credentials Incomplete
+      </span>
+    );
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -247,6 +458,177 @@ export const SettingsPage = () => {
           </button>
         </div>
       </form>
+
+      {/* Gmail API OAuth2 Email Delivery Section */}
+      <section
+        aria-label="Gmail API OAuth2 Authorization"
+        className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
+            <Mail className="w-4 h-4 text-primary shrink-0" />
+            <span>Gmail API OAuth2 Email Delivery</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {renderGmailStatusBadge()}
+            <button
+              type="button"
+              onClick={() => loadGmailStatus()}
+              disabled={gmailLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${gmailLoading ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-500 leading-relaxed">
+          All FleetOps OTPs, registration approvals, and security alerts are dispatched over HTTPS via the Google Gmail API.
+          Authorize your configured Google sender account once to store an AES-GCM encrypted refresh token in Neon PostgreSQL.
+        </p>
+
+        {gmailError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{gmailError}</span>
+          </div>
+        )}
+
+        {gmailFeedback && (
+          <div
+            className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+              gmailFeedback.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : gmailFeedback.type === "error"
+                ? "bg-rose-50 border-rose-200 text-rose-700"
+                : "bg-blue-50 border-blue-200 text-blue-800"
+            }`}
+          >
+            {gmailFeedback.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : gmailFeedback.type === "error" ? (
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{gmailFeedback.message}</span>
+          </div>
+        )}
+
+        {gmailStatus && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500">Sender Account</span>
+              <span className="font-medium text-slate-900">{gmailStatus.senderEmail || "Not configured (set GOOGLE_SENDER_EMAIL)"}</span>
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500">Refresh Token Source</span>
+              <span className="font-medium text-slate-900">
+                {gmailStatus.refreshTokenSource === "DATABASE"
+                  ? "DATABASE (Encrypted in Neon)"
+                  : gmailStatus.refreshTokenSource === "ENVIRONMENT"
+                  ? "ENVIRONMENT"
+                  : "NONE (Authorization required)"}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500">OAuth Client Credentials</span>
+              <span className="font-medium text-slate-900">
+                {gmailStatus.hasClientId && gmailStatus.hasClientSecret
+                  ? "Configured on backend"
+                  : "Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET"}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500">Required Scope</span>
+              <span className="font-mono text-[11px] text-slate-700 break-all">
+                {gmailStatus.scope || "https://www.googleapis.com/auth/gmail.send"}
+              </span>
+            </div>
+            {gmailStatus.redirectUri && (
+              <div className="sm:col-span-2">
+                <span className="block text-[11px] font-semibold text-slate-500">Configured Redirect URI</span>
+                <span className="font-mono text-[11px] text-slate-700 break-all">{gmailStatus.redirectUri}</span>
+              </div>
+            )}
+            {(gmailStatus.lastSuccessAt || gmailStatus.lastError) && (
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200/70">
+                {gmailStatus.lastSuccessAt && (
+                  <p className="text-[11px] text-emerald-700">
+                    Last successful send: {gmailStatus.lastSuccessAt}
+                    {gmailStatus.lastMessageId ? ` (ID: ${gmailStatus.lastMessageId})` : ""}
+                  </p>
+                )}
+                {gmailStatus.lastError && (
+                  <p className="text-[11px] text-rose-700 mt-0.5">Last delivery error: {gmailStatus.lastError}</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleAuthorizeGmail}
+            disabled={isAuthorizingGmail || gmailLoading || !gmailStatus?.hasClientId || !gmailStatus?.hasClientSecret}
+            className="px-4 py-2.5 min-h-[40px] bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-semibold shadow-sm transition-all inline-flex items-center gap-2 disabled:opacity-50"
+          >
+            <ExternalLink className="w-4 h-4" />
+            <span>
+              {isAuthorizingGmail
+                ? "Starting OAuth..."
+                : gmailStatus?.hasRefreshToken
+                ? "Re-authorize Gmail"
+                : "Authorize Gmail"}
+            </span>
+          </button>
+
+          {gmailStatus?.refreshTokenSource === "DATABASE" && (
+            <button
+              type="button"
+              onClick={handleRevokeGmail}
+              disabled={isRevokingGmail}
+              className="px-4 py-2.5 min-h-[40px] bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-2 disabled:opacity-50"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{isRevokingGmail ? "Revoking..." : "Revoke Stored Token"}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Test Email Diagnostics */}
+        <div className="pt-4 border-t border-slate-100 space-y-2.5">
+          <label htmlFor="gmail-test-recipient" className="block text-xs font-semibold text-slate-700">
+            Send Diagnostic Test Email
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              id="gmail-test-recipient"
+              type="email"
+              value={testEmailRecipient}
+              onChange={(e) => setTestEmailRecipient(e.target.value)}
+              placeholder={gmailStatus?.senderEmail || "Recipient email (optional, defaults to sender)"}
+              className="flex-1 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+            />
+            <button
+              type="button"
+              onClick={handleSendTestEmail}
+              disabled={isSendingTestEmail || !gmailStatus?.configured}
+              className="px-4 py-2.5 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{isSendingTestEmail ? "Sending..." : "Test Email"}</span>
+            </button>
+          </div>
+          {!gmailStatus?.configured && !gmailLoading && (
+            <p className="text-[11px] text-slate-500">
+              Complete Gmail OAuth authorization above (and ensure GOOGLE_SENDER_EMAIL is set) before sending a test email.
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 };
