@@ -429,6 +429,8 @@ public class AuthService {
 
         if (accountSecurityService != null) {
             accountSecurityService.revokeAllUserSessions(user.getId());
+            accountSecurityService.notifySecurityEmailIfEnabled(user, "Password Reset Completed",
+                    "Your FleetOps account password was reset via email OTP verification and active sessions were signed out.");
         }
 
         // Invalidate verification record so token can never be reused

@@ -474,6 +474,40 @@ public class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("ResetPassword triggers security confirmation email when AccountSecurityService is wired")
+    void resetPasswordNotifiesSecurityEmail() {
+        AccountSecurityService securityService = mock(AccountSecurityService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "accountSecurityService", securityService);
+
+        PasswordResetVerification record = PasswordResetVerification.builder()
+                .id("PRV-2")
+                .email("test@fleetops.com")
+                .verified(true)
+                .resetTokenHash("$2a$10$hashedresettoken")
+                .resetTokenExpiresAt(LocalDateTime.now().plusMinutes(10))
+                .used(false)
+                .build();
+
+        when(verificationRepository.findTopByEmailIgnoreCaseAndUsedFalseOrderByCreatedAtDesc("test@fleetops.com"))
+                .thenReturn(Optional.of(record));
+        when(passwordEncoder.matches("valid-raw-token", "$2a$10$hashedresettoken")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("test@fleetops.com")).thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.encode("NewSecurePassword@123")).thenReturn("$2a$10$newhashedpassword");
+
+        ResetPasswordRequest req = ResetPasswordRequest.builder()
+                .email("test@fleetops.com")
+                .token("valid-raw-token")
+                .newPassword("NewSecurePassword@123")
+                .confirmPassword("NewSecurePassword@123")
+                .build();
+
+        authService.resetPassword(req);
+
+        verify(securityService).revokeAllUserSessions("USR-101");
+        verify(securityService).notifySecurityEmailIfEnabled(eq(activeUser), eq("Password Reset Completed"), anyString());
+    }
+
+    @Test
     @DisplayName("ResetPassword with mismatched passwords should fail")
     void resetPasswordMismatchedPasswords() {
         ResetPasswordRequest req = ResetPasswordRequest.builder()
