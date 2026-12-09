@@ -366,7 +366,7 @@ public class AccountSecurityService {
             throw new BusinessRuleException("Two-Factor Authentication is already enabled on your account.");
         }
         if (!emailService.isConfigured()) {
-            throw new BusinessRuleException("Email delivery (SMTP) is not configured on the server, so Email OTP 2FA cannot be activated.");
+            throw new BusinessRuleException("Email delivery (Gmail API) is not configured on the server, so Email OTP 2FA cannot be activated.");
         }
         LocalDateTime now = LocalDateTime.now();
         enforceOtpCooldown(user.getTwoFactorOtpLastSentAt(), now);
@@ -441,7 +441,7 @@ public class AccountSecurityService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void issueLoginTwoFactorChallenge(User user) {
         if (!emailService.isConfigured()) {
-            throw new BusinessRuleException("Email delivery (SMTP) is unavailable to dispatch your 2FA verification code.");
+            throw new BusinessRuleException("Email delivery (Gmail API) is unavailable to dispatch your 2FA verification code.");
         }
         LocalDateTime now = LocalDateTime.now();
         if (user.getTwoFactorOtpHash() != null

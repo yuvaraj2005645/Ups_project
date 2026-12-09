@@ -228,7 +228,7 @@ export const UserManagementPage = () => {
       } else {
         success(
           "Invitation Created",
-          res?.message || `Invitation created for ${inviteEmail.trim()} (SMTP status: ${created?.emailStatus || "UNAVAILABLE"}).`
+          res?.message || `Invitation created for ${inviteEmail.trim()} (Email status: ${created?.emailStatus || "UNAVAILABLE"}).`
         );
       }
       setIsInviteModalOpen(false);
@@ -321,7 +321,7 @@ export const UserManagementPage = () => {
       if (res?.data?.sent) {
         success("Email Sent", res.message);
       } else {
-        error("Email Unavailable", res?.message || "SMTP is unavailable or failed.");
+        error("Email Unavailable", res?.message || "Email delivery is unavailable or failed.");
       }
     } catch (err) {
       error("Email Error", err.response?.data?.message || "Could not resend notification email.");

@@ -6,23 +6,18 @@ import com.fleetops.exception.BusinessRuleException;
 import com.fleetops.model.Role;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.test.util.ReflectionTestUtils;
 
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 public class EmailServiceTest {
 
     @Test
-    @DisplayName("Unconfigured email provider returns UNAVAILABLE result for welcome email without throwing")
-    void welcomeEmailWhenSmtpUnconfiguredReturnsUnavailable() {
+    @DisplayName("Unconfigured Gmail API returns UNAVAILABLE result for welcome email without throwing")
+    void welcomeEmailWhenGmailUnconfiguredReturnsUnavailable() {
         EmailService emailService = new EmailService(new EmailTemplateService());
 
         UserDTO user = UserDTO.builder()
@@ -40,8 +35,8 @@ public class EmailServiceTest {
     }
 
     @Test
-    @DisplayName("Unconfigured email provider throws BusinessRuleException for OTP reset email")
-    void otpEmailWhenSmtpUnconfiguredThrowsBusinessRuleException() {
+    @DisplayName("Unconfigured Gmail API throws BusinessRuleException for OTP reset email")
+    void otpEmailWhenGmailUnconfiguredThrowsBusinessRuleException() {
         EmailService emailService = new EmailService(new EmailTemplateService());
 
         BusinessRuleException ex = assertThrows(
@@ -52,43 +47,15 @@ public class EmailServiceTest {
     }
 
     @Test
-    @DisplayName("Auto provider resolution prioritizes HTTPS API providers over SMTP for Render compatibility")
-    void autoProviderPrioritizesHttpsApiOverSmtp() {
-        EmailService emailService = new EmailService(new EmailTemplateService());
-        ReflectionTestUtils.setField(emailService, "mailFrom", "sender@fleetops.com");
-        ReflectionTestUtils.setField(emailService, "mailUsername", "sender@fleetops.com");
-        ReflectionTestUtils.setField(emailService, "mailPassword", "app-password");
+    @DisplayName("Registration pending, approval, OTP, and password-reset confirmation emails dispatch via Gmail API")
+    void registrationApprovalOtpAndSecurityEmailsDispatchViaGmailApi() throws Exception {
+        GmailApiEmailService gmailApiEmailService = mock(GmailApiEmailService.class);
+        GmailOAuthService gmailOAuthService = mock(GmailOAuthService.class);
+        when(gmailApiEmailService.isConfigured()).thenReturn(true);
+        when(gmailOAuthService.isReady()).thenReturn(true);
+        when(gmailApiEmailService.sendEmail(anyString(), anyString(), any())).thenReturn("gmail-msg-999");
 
-        assertEquals(EmailService.MailProvider.SMTP, emailService.resolveActiveProvider());
-
-        ReflectionTestUtils.setField(emailService, "sendgridApiKey", "sg-key");
-        assertEquals(EmailService.MailProvider.SENDGRID, emailService.resolveActiveProvider());
-
-        ReflectionTestUtils.setField(emailService, "resendApiKey", "re-key");
-        assertEquals(EmailService.MailProvider.RESEND, emailService.resolveActiveProvider());
-
-        ReflectionTestUtils.setField(emailService, "brevoApiKey", "xkeysib-key");
-        assertEquals(EmailService.MailProvider.BREVO, emailService.resolveActiveProvider());
-
-        ReflectionTestUtils.setField(emailService, "mailEnabled", false);
-        assertEquals(EmailService.MailProvider.NONE, emailService.resolveActiveProvider());
-        assertFalse(emailService.isConfigured());
-    }
-
-    @Test
-    @DisplayName("Brevo HTTPS API sends registration pending email successfully and returns SENT")
-    @SuppressWarnings("unchecked")
-    void brevoHttpsProviderSendsPendingEmail() throws Exception {
-        EmailService emailService = new EmailService(new EmailTemplateService());
-        ReflectionTestUtils.setField(emailService, "brevoApiKey", "xkeysib-test-key");
-        ReflectionTestUtils.setField(emailService, "mailFrom", "noreply@fleetops.com");
-
-        HttpClient mockClient = mock(HttpClient.class);
-        HttpResponse<String> mockResponse = mock(HttpResponse.class);
-        when(mockResponse.statusCode()).thenReturn(201);
-        when(mockResponse.body()).thenReturn("{\"messageId\":\"<msg-1>\"}");
-        when(mockClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(mockResponse);
-        emailService.setHttpClientForTesting(mockClient);
+        EmailService emailService = new EmailService(new EmailTemplateService(), gmailApiEmailService, gmailOAuthService);
 
         UserDTO user = UserDTO.builder()
                 .id("USR-2")
@@ -98,30 +65,37 @@ public class EmailServiceTest {
                 .createdAt(LocalDateTime.now())
                 .build();
 
-        EmailDispatchResult result = emailService.sendRegistrationPendingEmail(user);
-        assertEquals(EmailDispatchResult.Status.SENT, result.getStatus());
-        assertTrue(result.isSent());
+        EmailDispatchResult pending = emailService.sendRegistrationPendingEmail(user);
+        assertTrue(pending.isSent());
+        assertEquals(EmailDispatchResult.Status.SENT, pending.getStatus());
 
-        ArgumentCaptor<HttpRequest> reqCaptor = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(mockClient).send(reqCaptor.capture(), any(HttpResponse.BodyHandler.class));
-        assertEquals("https://api.brevo.com/v3/smtp/email", reqCaptor.getValue().uri().toString());
-        assertEquals("xkeysib-test-key", reqCaptor.getValue().headers().firstValue("api-key").orElse(""));
+        EmailDispatchResult approved = emailService.sendAccountApprovedEmail(user);
+        assertTrue(approved.isSent());
+        assertEquals(EmailDispatchResult.Status.SENT, approved.getStatus());
+
+        assertDoesNotThrow(() -> emailService.sendOtpEmail("priya@example.com", "654321"));
+
+        emailService.sendSecurityAlertEmailAsync(
+                "priya@example.com",
+                "Priya Dispatcher",
+                "Password Reset Completed",
+                "Your FleetOps account password was reset."
+        );
+
+        verify(gmailApiEmailService, times(4)).sendEmail(eq("priya@example.com"), anyString(), any());
     }
 
     @Test
-    @DisplayName("Rejected HTTPS provider response returns FAILED and never claims email was sent")
-    @SuppressWarnings("unchecked")
-    void rejectedHttpsProviderReturnsFailedAndThrowsOnOtp() throws Exception {
-        EmailService emailService = new EmailService(new EmailTemplateService());
-        ReflectionTestUtils.setField(emailService, "resendApiKey", "re-invalid-key");
-        ReflectionTestUtils.setField(emailService, "mailFrom", "noreply@fleetops.com");
+    @DisplayName("Gmail API rejection returns FAILED for registration/approval and throws on OTP")
+    void gmailApiRejectionDoesNotClaimSuccess() throws Exception {
+        GmailApiEmailService gmailApiEmailService = mock(GmailApiEmailService.class);
+        GmailOAuthService gmailOAuthService = mock(GmailOAuthService.class);
+        when(gmailApiEmailService.isConfigured()).thenReturn(true);
+        when(gmailOAuthService.isReady()).thenReturn(true);
+        when(gmailApiEmailService.sendEmail(anyString(), anyString(), any()))
+                .thenThrow(new IllegalStateException("Gmail API rejected delivery with HTTP 403"));
 
-        HttpClient mockClient = mock(HttpClient.class);
-        HttpResponse<String> mockResponse = mock(HttpResponse.class);
-        when(mockResponse.statusCode()).thenReturn(403);
-        when(mockResponse.body()).thenReturn("{\"message\":\"Domain not verified\"}");
-        when(mockClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(mockResponse);
-        emailService.setHttpClientForTesting(mockClient);
+        EmailService emailService = new EmailService(new EmailTemplateService(), gmailApiEmailService, gmailOAuthService);
 
         UserDTO user = UserDTO.builder()
                 .id("USR-3")
@@ -131,9 +105,9 @@ public class EmailServiceTest {
                 .createdAt(LocalDateTime.now())
                 .build();
 
-        EmailDispatchResult pendingResult = emailService.sendRegistrationPendingEmail(user);
-        assertEquals(EmailDispatchResult.Status.FAILED, pendingResult.getStatus());
-        assertFalse(pendingResult.isSent());
+        EmailDispatchResult pending = emailService.sendRegistrationPendingEmail(user);
+        assertFalse(pending.isSent());
+        assertEquals(EmailDispatchResult.Status.FAILED, pending.getStatus());
 
         assertThrows(BusinessRuleException.class,
                 () -> emailService.sendOtpEmail("ravi@example.com", "654321"));

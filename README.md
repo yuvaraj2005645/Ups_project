@@ -47,7 +47,7 @@ The frontend source uses **JavaScript (ES6) and JSX only**. Application componen
 | Spring Boot | 3.5.16 | Application framework |
 | Spring Security | 6 | Authentication, role hierarchy & `@PreAuthorize` RBAC |
 | JJWT | 0.12.6 | JWT token generation/validation |
-| Jakarta Mail (`angus`) | 2.0.3 | Asynchronous Gmail SMTP OTP, invitation, and approval emails |
+| Gmail API + Jakarta Mail | v1 / 2.0.3 | Asynchronous Gmail API over HTTPS (OAuth2 `gmail.send`) for OTP, registration, approval, and security emails |
 | Lombok | 1.18.46 | Boilerplate reduction |
 | Maven | 3.9+ | Build tool |
 | Spring Data JPA | 3.x | PostgreSQL repositories and entity persistence |

@@ -71,6 +71,7 @@ public class SecurityConfig {
                                 "/api/auth/invitations/verify",
                                 "/api/auth/invitations/accept",
                                 "/api/auth/invitations/reject",
+                                "/api/admin/email/oauth/callback",
                                 "/actuator/health"
                         ).permitAll()
                         .requestMatchers("/error").permitAll()

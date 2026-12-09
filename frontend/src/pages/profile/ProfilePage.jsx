@@ -1055,8 +1055,8 @@ export const ProfilePage = () => {
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  Email OTP delivery is currently unavailable because SMTP credentials are not configured on the
-                  backend. Configure SMTP to activate Email 2FA.
+                  Email OTP delivery is currently unavailable because Gmail API credentials are not configured on the
+                  backend. Configure Gmail OAuth2 to activate Email 2FA.
                 </span>
               </div>
             )}
